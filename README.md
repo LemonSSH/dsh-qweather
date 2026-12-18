@@ -66,9 +66,6 @@ dsh-qweather/                 # 本目录即插件包（@LemonSSH/dsh-qweather�
 │       ├── client.chip.js      # 天气胶囊
 │       ├── client.weather.js   # 天气小窗
 │       └── client.settings.js  # 设置窗（五个选项卡）
-├── test/
-│   ├── smoke.mjs             # Host 半边离线冒烟测试
-│   └── client-harness.mjs    # 客户端装配冒烟测试（Node 模拟模块加载器）
 ├── package.json      # 插件清单与 dsh bundle/client 声明
 ├── dsh-qweather.patch.yml  # DSH bundle 补丁（注册 dsh-qweather 行与默认配置）
 ├── LICENSE           # MIT 许可证全文
@@ -76,9 +73,6 @@ dsh-qweather/                 # 本目录即插件包（@LemonSSH/dsh-qweather�
 │   ├── zh-cn.json    # 简体中文（源）：meta 插件描述 / ui 界面 / msg Host 提示语 / codes 接口错误码
 │   ├── zh-tw.json    # 繁体中文，与 zh-cn 逐键同步；只做字形转换（設置 / 預報 / 緩存），术语与简体保持一致
 │   └── en.json       # 英文，同样逐键同步；四段由 test/smoke.mjs 校验键、类型与 {占位符} 一致
-├── release/
-│   └── latest/
-│       └── version.json  # 升级检查用的版本文件（发布时更新 version / releaseUrl / notes）
 ├── icon.svg
 ├── update.md         # 更新记录（从 README 迁出的完整历史）
 └── README.md         # 本文件
