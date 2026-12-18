@@ -1,0 +1,505 @@
+/**
+ * dsh-qweather Host 模块：qweather 工具的 11 个 action 报告。
+ * 签名统一为 (state, settings, place, input)，各实现忽略不需要的参数；
+ * runReport 负责 lookup 的分支、位置解析与提示附加。
+ */
+import { QWeatherError } from './errors.js'
+import { API, POI_TYPE_LABEL, PRECIPITATION_LABEL } from './constants.js'
+import { cachedApi } from './request.js'
+import { formatCoordinates, pointPath, queryCoordinates, lookupCity, notFound, resolveLocation, placeTitle } from './location.js'
+import { fetchAlerts, safeAlerts, alertLine, fetchCurrent, fetchHourly, fetchDaily, fetchAir, pickAirIndex } from './fetch.js'
+import {
+  round,
+  percent,
+  compact,
+  visibility,
+  clip,
+  windName,
+  weatherEmoji,
+  moonPhaseName,
+  severityName,
+  colorName,
+  chemicalName,
+  hourMinute,
+  monthDay,
+  ymd,
+  nowHourMinute,
+  utcOffsetParam,
+  validDate,
+  ymdOffset,
+  shortDate,
+} from './format.js'
+import { asText, asPositiveInt } from './settings.js'
+
+/** 参数夹取：非法 / 缺失用 fallback，结果限制在 [min, max]。 */
+const clampInt = (value, fallback, max, min = 1) => Math.min(Math.max(asPositiveInt(value, fallback), min), max)
+
+const cityLine = (item) =>
+  `${item.id} ${item.name} ${[item.adm1, item.adm2].filter(Boolean).join('/')} ${item.lat},${item.lon} 时区${item.tz || '-'}`
+
+async function reportCurrent(state, settings, place) {
+  // 预警与实况彼此独立，并行请求省一个来回。
+  const alertsPromise = safeAlerts(state, settings, place)
+  const body = await fetchCurrent(state, settings, place)
+  const condition = body?.condition ?? {}
+  const wind = body?.wind ?? {}
+  const lines = [
+    `${placeTitle(place)} 实时天气 · ${nowHourMinute(place.tz)}`,
+    `${weatherEmoji(condition.code)} ${condition.text ?? '未知'} ${round(body?.temperature?.value, 1)}°C（体感 ${round(body?.feelsLike?.value, 1)}°C）`,
+    `湿度 ${percent(body?.humidity)} · ${windName(wind.direction?.compass)} ${wind.scale ?? '-'} 级 ${round(wind.speed?.value, 1)} ${wind.speed?.unit ?? 'm/s'} · 阵风 ${round(body?.windGust?.value, 1)} ${body?.windGust?.unit ?? 'm/s'}`,
+    `气压 ${round(body?.pressure?.value, 1)} ${body?.pressure?.unit ?? 'hPa'} · 能见度 ${visibility(body?.visibility?.value, body?.visibility?.unit)} · 降水 ${round(body?.precipitation?.amount?.value, 1)} mm · 紫外线 ${round(body?.uvIndex)} · 云量 ${percent(body?.cloudCover)}`,
+  ]
+  const line = alertLine(await alertsPromise)
+  if (line) lines.push(line)
+  return lines.join('\n')
+}
+
+async function reportHourly(state, settings, place, input) {
+  const hours = clampInt(input.hours, 24, 48)
+  const body = await fetchHourly(state, settings, place, hours)
+  const list = Array.isArray(body?.hours) ? body.hours : []
+  if (!list.length) return `${placeTitle(place)} 逐小时预报：暂无数据`
+  const lines = [`${placeTitle(place)} 逐小时预报 · ${list.length} 小时`]
+  for (const hour of list) {
+    const condition = hour.condition ?? {}
+    const precipitation = hour.precipitation ?? {}
+    const probability = Number(precipitation.probability)
+    const chance = Number.isFinite(probability) && probability > 0 ? ` ${percent(probability)}` : ''
+    lines.push(
+      `${hourMinute(hour.forecastTime, place.tz)} ${weatherEmoji(condition.code)} ${condition.text ?? '-'} ${round(hour.temperature?.value)}°C 体感${round(hour.feelsLike?.value)}°C 湿度${percent(hour.humidity)} ${windName(hour.wind?.direction?.compass)}${hour.wind?.scale ?? '-'}级 降水${round(precipitation.amount?.value, 1)}mm${chance}`,
+    )
+  }
+  return lines.join('\n')
+}
+
+async function reportDaily(state, settings, place, input) {
+  const days = clampInt(input.days, 7, 10)
+  const body = await fetchDaily(state, settings, place, days)
+  const list = Array.isArray(body?.days) ? body.days : []
+  if (!list.length) return `${placeTitle(place)} 每日预报：暂无数据`
+  const lines = [`${placeTitle(place)} 每日预报 · ${list.length} 天`]
+  for (const day of list) {
+    const daytime = day.daytime ?? {}
+    const nighttime = day.nighttime ?? {}
+    const precipitation = daytime.precipitation ?? {}
+    const astro = day.astro ?? {}
+    const chanceProbability = Number(precipitation.probability)
+    const chance = Number.isFinite(chanceProbability) && chanceProbability > 0 ? `(${percent(chanceProbability)})` : ''
+    lines.push(
+      `${monthDay(day.forecastStartTime, place.tz)} 白天${daytime.condition?.text ?? '-'} / 夜间${nighttime.condition?.text ?? '-'} ${round(day.temperatureMin?.value)}~${round(day.temperatureMax?.value)}°C 降水${round(precipitation.amount?.value, 1)}mm${chance} 紫外线${round(day.uvIndexMax)} 日出${hourMinute(astro.sunrise, place.tz)} 日落${hourMinute(astro.sunset, place.tz)} ${moonPhaseName(astro.moonPhase)}`,
+    )
+  }
+  return lines.join('\n')
+}
+
+async function reportAlerts(state, settings, place) {
+  const result = await fetchAlerts(state, settings, place)
+  const lines = [`${placeTitle(place)} 天气预警`]
+  if (result.zero || result.alerts.length === 0) {
+    lines.push('✅ 当前无生效中的天气预警')
+  } else {
+    for (const alert of result.alerts) {
+      lines.push(`⚠️ ${alert.headline ?? alert.eventType?.name ?? '天气预警'}`)
+      lines.push(
+        `   类型 ${alert.eventType?.name ?? '-'}(${alert.eventType?.code ?? '-'}) · 严重度 ${severityName(alert.severity)} · 颜色 ${colorName(alert.color?.code)} · 发布 ${alert.senderName ?? '-'}`,
+      )
+      lines.push(`   生效 ${alert.effectiveTime ?? '-'} → 失效 ${alert.expireTime ?? '-'}`)
+      const description = clip(alert.description, 400)
+      if (description) lines.push(`   详情 ${description}`)
+      const instruction = clip(alert.instruction, 400)
+      if (instruction) lines.push(`   防御 ${instruction}`)
+    }
+  }
+  for (const note of result.attributions) lines.push(`📌 ${note}`)
+  return lines.join('\n')
+}
+
+function airIndexLine(index) {
+  if (!index) return '暂无空气质量数据'
+  const primary = index.primaryPollutant?.fullName ?? index.primaryPollutant?.name ?? '无'
+  return `${index.name ?? 'AQI'} ${index.aqiDisplay ?? round(index.aqi)} · 类别 ${index.category ?? '-'} · 等级 ${index.level ?? '-'} · 首要污染物 ${primary}`
+}
+
+function airPollutantLine(pollutants) {
+  const list = Array.isArray(pollutants) ? pollutants : []
+  if (!list.length) return ''
+  return list
+    .map((item) => `${chemicalName(item.name ?? item.code ?? '-')} ${compact(item.concentration?.value)}${item.concentration?.unit ?? ''}`)
+    .join(' · ')
+}
+
+async function reportAir(state, settings, place, input) {
+  const scope = String(input.scope ?? 'now').toLowerCase()
+  if (scope === 'hourly') return reportAirHourly(state, settings, place)
+  if (scope === 'daily') return reportAirDaily(state, settings, place, input)
+  const body = await fetchAir(state, settings, place)
+  const index = pickAirIndex(body?.indexes)
+  const lines = [`${placeTitle(place)} 实时空气质量`]
+  if (!index) {
+    lines.push('暂无空气质量数据（该地区可能不在覆盖范围内）')
+    return lines.join('\n')
+  }
+  lines.push(airIndexLine(index))
+  const advice = index.health?.advice
+  if (advice?.generalPopulation) lines.push(`一般人群：${clip(advice.generalPopulation, 160)}`)
+  if (advice?.sensitivePopulation) lines.push(`敏感人群：${clip(advice.sensitivePopulation, 160)}`)
+  const pollutants = airPollutantLine(body?.pollutants)
+  if (pollutants) lines.push(pollutants)
+  // 归因要求：空气质量数据必须原样、完整地随数据展示 metadata.attributions，不得修改。
+  for (const note of Array.isArray(body?.metadata?.attributions) ? body.metadata.attributions : []) {
+    lines.push(`📌 ${note}`)
+  }
+  return lines.join('\n')
+}
+
+/** 空气质量小时预报：接口固定返回未来 24 小时，没有条数参数。 */
+async function reportAirHourly(state, settings, place) {
+  const body = await cachedApi(
+    state,
+    settings,
+    `airHourly:${formatCoordinates(place)}`,
+    'airHourly',
+    pointPath(API.airHourly, place),
+    { lang: settings.apiLang },
+  )
+  const list = Array.isArray(body?.hours) ? body.hours : []
+  const lines = [`${placeTitle(place)} 空气质量小时预报 · ${list.length} 小时`]
+  if (!list.length) {
+    lines.push('暂无空气质量小时预报（该地区可能不在覆盖范围内）')
+    return lines.join('\n')
+  }
+  for (const hour of list) {
+    const index = pickAirIndex(hour.indexes)
+    const primary = index?.primaryPollutant?.name ? ` 首要${index.primaryPollutant.name}` : ''
+    const value = index ? `${index.aqiDisplay ?? round(index.aqi)} ${index.category ?? ''}`.trim() : '无数据'
+    lines.push(`${hourMinute(hour.forecastTime, place.tz)} ${value}${primary}`)
+  }
+  return lines.join('\n')
+}
+
+/** 空气质量每日预报：接口固定返回未来 3 天。 */
+async function reportAirDaily(state, settings, place, input) {
+  const limit = clampInt(input.days, 3, 3)
+  const body = await cachedApi(
+    state,
+    settings,
+    `airDaily:${formatCoordinates(place)}`,
+    'airDaily',
+    pointPath(API.airDaily, place),
+    { lang: settings.apiLang },
+  )
+  const list = Array.isArray(body?.days) ? body.days.slice(0, limit) : []
+  const lines = [`${placeTitle(place)} 空气质量每日预报 · ${list.length} 天`]
+  if (!list.length) {
+    lines.push('暂无空气质量每日预报（该地区可能不在覆盖范围内）')
+    return lines.join('\n')
+  }
+  for (const day of list) {
+    lines.push(`${monthDay(day.forecastStartTime, place.tz)} ${airIndexLine(pickAirIndex(day.indexes))}`)
+  }
+  return lines.join('\n')
+}
+
+function normalizeTypes(value) {
+  const source = Array.isArray(value)
+    ? value.map((item) => String(item).trim())
+    : typeof value === 'string'
+      ? value.split(',').map((item) => item.trim())
+      : []
+  const valid = source.filter((item) => /^\d+$/.test(item))
+  return valid.length ? valid.join(',') : '0'
+}
+
+async function reportIndices(state, settings, place, input) {
+  const days = Number(input.days) === 3 || String(input.days) === '3d' ? '3d' : '1d'
+  const types = normalizeTypes(input.types)
+  const coordinates = queryCoordinates(place)
+  const body = await cachedApi(
+    state,
+    settings,
+    `indices:${coordinates}:${days}:${types}`,
+    'indices',
+    `/v7/indices/${days}`,
+    { type: types, location: coordinates, lang: settings.apiLang },
+  )
+  const list = Array.isArray(body?.daily) ? body.daily : []
+  const lines = [`${placeTitle(place)} 天气指数 · ${days === '3d' ? '未来 3 天' : '今天'}`]
+  if (!list.length) {
+    lines.push('暂无天气指数数据（该地区可能不在覆盖范围内）')
+    return lines.join('\n')
+  }
+  for (const item of list) {
+    lines.push(`${item.date ?? '-'} ${item.name ?? '-'}：${item.category ?? '-'}（等级 ${item.level ?? '-'}）`)
+    const text = clip(item.text, 160)
+    if (text) lines.push(`   ${text}`)
+  }
+  return lines.join('\n')
+}
+
+async function reportMinutely(state, settings, place) {
+  const coordinates = queryCoordinates(place)
+  const body = await cachedApi(state, settings, `minutely:${coordinates}`, 'minutely', API.minutely, {
+    location: coordinates,
+    lang: settings.apiLang,
+  })
+  const lines = [`${placeTitle(place)} 分钟级降水（未来 2 小时）`]
+  const summary = clip(body?.summary, 160)
+  if (summary) lines.push(`摘要：${summary}`)
+  const list = Array.isArray(body?.minutely) ? body.minutely : []
+  const wet = list.filter((item) => Number(item.precip) > 0)
+  if (!list.length || wet.length === 0) {
+    lines.push('✅ 未来 2 小时无降水')
+    return lines.join('\n')
+  }
+  const runs = []
+  for (const item of wet) {
+    const label = PRECIPITATION_LABEL[String(item.type ?? 'rain')] ?? '降水'
+    const amount = Number(item.precip) || 0
+    const last = runs[runs.length - 1]
+    if (last && last.label === label) {
+      last.end = item.fxTime
+      last.peak = Math.max(last.peak, amount)
+    } else {
+      runs.push({ label, start: item.fxTime, end: item.fxTime, peak: amount })
+    }
+  }
+  for (const run of runs.slice(0, 12)) {
+    lines.push(`${hourMinute(run.start, place.tz)}–${hourMinute(run.end, place.tz)} ${run.label} 峰值 ${round(run.peak, 2)} mm`)
+  }
+  return lines.join('\n')
+}
+
+async function reportAstro(state, settings, place, input) {
+  const coordinates = queryCoordinates(place)
+  const date = validDate(input.date) || ymd(place.tz)
+  const key = (name) => `${name}:${coordinates}:${date}`
+  const [sun, moon] = await Promise.all([
+    cachedApi(state, settings, key('sun'), 'astro', API.sun, { location: coordinates, date }),
+    cachedApi(state, settings, key('moon'), 'astro', API.moon, { location: coordinates, date, lang: settings.apiLang }),
+  ])
+  const lines = [`${placeTitle(place)} 天文 · ${date}`]
+  lines.push(`日出 ${hourMinute(sun?.sunrise, place.tz)} · 日落 ${hourMinute(sun?.sunset, place.tz)}`)
+  lines.push(`月升 ${hourMinute(moon?.moonrise, place.tz)} · 月落 ${hourMinute(moon?.moonset, place.tz)}`)
+  const phases = Array.isArray(moon?.moonPhase) ? moon.moonPhase : []
+  if (phases.length) {
+    // 逐小时月相，取首、中、末三个采样点，名称和照明都一样时只留一条。
+    const samples = [phases[0], phases[Math.floor(phases.length / 2)], phases[phases.length - 1]]
+    const seen = new Set()
+    for (const phase of samples) {
+      if (!phase) continue
+      const line = `${hourMinute(phase.fxTime, place.tz)} 月相 ${phase.name ?? '-'} 照明 ${phase.illumination ?? '-'}%`
+      if (seen.has(line)) continue
+      seen.add(line)
+      lines.push(line)
+    }
+  }
+  return lines.join('\n')
+}
+
+async function reportSolar(state, settings, place, input) {
+  const coordinates = queryCoordinates(place)
+  const date = validDate(input.date) || ymd(place.tz)
+  const requested = String(input.time ?? '').trim()
+  const time = /^\d{4}$/.test(requested) ? requested : nowHourMinute(place.tz).replace(':', '')
+  const alt = clampInt(input.altitude, 0, 10_000, 0)
+  const body = await cachedApi(
+    state,
+    settings,
+    `solar:${coordinates}:${date}:${time}:${alt}`,
+    'solar',
+    API.solar,
+    {
+      location: coordinates,
+      date,
+      time,
+      tz: utcOffsetParam(place.utcOffset, place.tz),
+      alt,
+    },
+  )
+  const lines = [`${placeTitle(place)} 太阳位置 · ${date} ${time.slice(0, 2)}:${time.slice(2)}`]
+  lines.push(
+    `高度角 ${round(body?.solarElevationAngle, 2)}° · 方位角 ${round(body?.solarAzimuthAngle, 2)}°（正北 0°） · 太阳时 ${body?.solarHour ?? '-'} · 时角 ${body?.hourAngle ?? '-'}`,
+  )
+  return lines.join('\n')
+}
+
+/** 两点间大圆距离（公里），用来给周边 POI 排序展示。 */
+function distanceKm(from, to) {
+  const lat1 = Number(from?.lat)
+  const lon1 = Number(from?.lon)
+  const lat2 = Number(to?.lat)
+  const lon2 = Number(to?.lon)
+  if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return null
+  const rad = (deg) => (deg * Math.PI) / 180
+  const dLat = rad(lat2 - lat1)
+  const dLon = rad(lon2 - lon1)
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2
+  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(a)))
+}
+
+function normalizePoiType(input) {
+  return /^tsta$/i.test(String(input.poiType ?? '').trim()) ? 'TSTA' : 'scenic'
+}
+
+/** distance 由调用方算好传入（nearby 排序时已经算过一遍），缺省表示未知、不显示距离段。 */
+function poiLine(item, distance) {
+  const where = [item.adm1, item.adm2].filter(Boolean).join('/')
+  const near = distance == null ? '' : `${round(distance, 1)} km · `
+  return `${item.name ?? '-'} ${near}${where} ${item.lat},${item.lon}${item.id ? ` id=${item.id}` : ''}`
+}
+
+async function reportCityLookup(state, settings, input, query) {
+  const found = await lookupCity(state, settings, query)
+  if (!found.length) throw notFound(query)
+  const count = clampInt(input.count, 8, 20)
+  const shown = found.slice(0, count)
+  const lines = [`「${query}」匹配到 ${found.length} 个地点（显示前 ${shown.length} 个）`]
+  for (const place of shown) lines.push(cityLine(place))
+  return { location: found[0].name, text: lines.join('\n') }
+}
+
+async function reportTopCity(state, settings, input) {
+  const count = clampInt(input.count, 10, 20)
+  const range = asText(input.range) || settings.range
+  const body = await cachedApi(state, settings, `top:${range}:${count}:${settings.apiLang}`, 'topCity', API.topCity, {
+    range,
+    number: count,
+    lang: settings.apiLang,
+  })
+  // 文档字段表把 topCityList 写成 object，示例与字段列表实际是数组。
+  const list = Array.isArray(body?.topCityList) ? body.topCityList : []
+  const lines = [`热门城市${range ? `（${range}）` : '（全球）'} · ${list.length} 个`]
+  if (!list.length) {
+    lines.push('暂无热门城市数据')
+    return { location: '', text: lines.join('\n') }
+  }
+  for (const item of list) lines.push(cityLine(item))
+  return { location: list[0].name ?? '', text: lines.join('\n') }
+}
+
+async function reportPoi(state, settings, input, query) {
+  const type = normalizePoiType(input)
+  const count = clampInt(input.count, 10, 20)
+  const body = await cachedApi(state, settings, `poi:${type}:${query}:${count}:${settings.apiLang}`, 'poi', API.poi, {
+    location: query,
+    type,
+    number: count,
+    lang: settings.apiLang,
+  })
+  const list = Array.isArray(body?.poi) ? body.poi : []
+  const lines = [`「${query}」的${POI_TYPE_LABEL[type] ?? type} · ${list.length} 个`]
+  if (!list.length) {
+    lines.push('没有匹配的地点；可以换一个更具体的城市名，或先把 location 换成 经度,纬度')
+    return { location: query, text: lines.join('\n') }
+  }
+  for (const item of list) lines.push(poiLine(item, null))
+  return { location: list[0].name ?? query, text: lines.join('\n') }
+}
+
+async function reportPoiNearby(state, settings, place, input) {
+  const type = normalizePoiType(input)
+  const radius = clampInt(input.radius, 5, 50)
+  const count = clampInt(input.count, 10, 20)
+  const coordinates = queryCoordinates(place)
+  const body = await cachedApi(
+    state,
+    settings,
+    `poiRange:${type}:${coordinates}:${radius}:${count}:${settings.apiLang}`,
+    'poiRange',
+    API.poiRange,
+    { location: coordinates, type, radius, number: count, lang: settings.apiLang },
+  )
+  const list = Array.isArray(body?.poi) ? body.poi : []
+  const lines = [`${placeTitle(place)} 周边 ${radius} 公里内的${POI_TYPE_LABEL[type] ?? type} · ${list.length} 个`]
+  if (!list.length) {
+    lines.push('该范围内没有匹配的地点，可以调大 radius（最大 50 公里）')
+    return { location: place.name, text: lines.join('\n') }
+  }
+  // 距离每个 POI 只算一次，排序与展示都复用这份结果。
+  const ranked = list.map((item) => ({ item, distance: distanceKm(place, item) }))
+  ranked.sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))
+  for (const { item, distance } of ranked) lines.push(poiLine(item, distance))
+  return { location: place.name, text: lines.join('\n') }
+}
+
+async function reportLookup(state, settings, input) {
+  const kind = String(input.kind ?? 'city').toLowerCase()
+  if (kind === 'top') return reportTopCity(state, settings, input)
+  const query = asText(input.location) || settings.location
+  if (!query) {
+    throw new QWeatherError('action=lookup 需要传入 location（地名、LocationID 或 经度,纬度）', 'NO_LOCATION')
+  }
+  if (kind === 'poi') return reportPoi(state, settings, input, query)
+  if (kind === 'nearby') return reportPoiNearby(state, settings, await resolveLocation(state, settings, query), input)
+  return reportCityLookup(state, settings, input, query)
+}
+
+async function reportHistory(state, settings, place, input) {
+  // 时光机只接受 LocationID，且只覆盖最近 10 天（不含今天）。
+  if (!/^\d{4,}$/.test(String(place.id ?? ''))) {
+    throw new QWeatherError(
+      '时光机只支持 LocationID：请先用 action=lookup 查出城市的 id（如 101010100），或直接把 location 写成该 id',
+      'BAD_LOCATION',
+    )
+  }
+  const today = ymd(place.tz)
+  const earliest = ymdOffset(place.tz, -10)
+  const latest = ymdOffset(place.tz, -1)
+  const requested = validDate(input.date) || latest
+  if (requested >= today || requested < earliest) {
+    throw new QWeatherError(
+      `时光机只提供最近 10 天（不含今天）的历史天气：date 需在 ${earliest}~${latest} 之间`,
+      'BAD_DATE',
+    )
+  }
+  const body = await cachedApi(state, settings, `history:${place.id}:${requested}`, 'history', API.history, {
+    location: place.id,
+    date: requested,
+    lang: settings.apiLang,
+  })
+  const daily = body?.weatherDaily ?? {}
+  const hourly = Array.isArray(body?.weatherHourly) ? body.weatherHourly : []
+  const lines = [`${placeTitle(place)} 历史天气 · ${shortDate(requested)}`]
+  if (!daily.date && !hourly.length) {
+    lines.push('该日期没有历史天气数据')
+    return lines.join('\n')
+  }
+  lines.push(
+    `日汇总 ${round(daily.tempMin)}~${round(daily.tempMax)}°C · 湿度 ${percent(daily.humidity)} · 降水 ${round(daily.precip, 1)} mm · 气压 ${round(daily.pressure)} hPa`,
+  )
+  lines.push(
+    `日出 ${hourMinute(daily.sunrise, place.tz)} · 日落 ${hourMinute(daily.sunset, place.tz)} · 月升 ${hourMinute(daily.moonrise, place.tz)} · 月落 ${hourMinute(daily.moonset, place.tz)} · ${moonPhaseName(daily.moonPhase)}`,
+  )
+  for (const hour of hourly) {
+    lines.push(
+      `${hourMinute(hour.time, place.tz)} ${weatherEmoji(hour.icon)} ${hour.text ?? '-'} ${round(hour.temp)}°C 湿度${percent(hour.humidity)} ${hour.windDir ?? ''}${hour.windScale ?? '-'}级 降水${round(hour.precip, 1)}mm`,
+    )
+  }
+  // 时光机是 v7 接口，来源在 refer.sources，同样必须完整显示。
+  const referSources = Array.isArray(body?.refer?.sources) ? body.refer.sources : []
+  if (referSources.length) lines.push(`数据来源：${referSources.join('、')}`)
+  return lines.join('\n')
+}
+
+/** action → 报告函数。签名统一为 (state, settings, place, input)，各实现忽略不需要的参数。 */
+const REPORTERS = {
+  current: reportCurrent,
+  hourly: reportHourly,
+  daily: reportDaily,
+  alerts: reportAlerts,
+  air: reportAir,
+  history: reportHistory,
+  indices: reportIndices,
+  minutely: reportMinutely,
+  astro: reportAstro,
+  solar: reportSolar,
+}
+
+export async function runReport(state, settings, action, input) {
+  if (action === 'lookup') return reportLookup(state, settings, input)
+  const reporter = REPORTERS[action]
+  if (!reporter) throw new QWeatherError(`未知 action「${action}」`, 'BAD_ACTION')
+  const place = await resolveLocation(state, settings, input.location)
+  const text = await reporter(state, settings, place, input)
+  return { location: place.name, text: place.hint ? `${text}\n${place.hint}` : text }
+}

@@ -1,0 +1,8 @@
+# 和风天气 (QWeather) 插件：Host 行注册 qweather 工具与 /qweather 路由，
+# 同一行也让 dsh.client 把 client-ui.js 注册进 Web 启动图。
+# 行 id 为 dsh-qweather，包名为 @LemonSSH/dsh-qweather。
+# 设置（含凭据）只保存在 <profile>/dsh-qweather-userprofile.yml；
+# 此行不携带 config，插件不会把任何设置写进 profile 的 cordis.patch.yml，也不从那里读取。
+- insert:
+    - id: dsh-qweather
+      name: '@LemonSSH/dsh-qweather'

@@ -1,0 +1,181 @@
+/**
+ * dsh-qweather Host 模块：UI 摘要（天气卡片数据源），同时供 bot 结构化汇总复用。
+ * 位置优先级：用户指定位置 > IPv6 公网 IP > GPS > IPv4 公网 IP；bot 可显式传地点。
+ * 自动定位按 IPv6 公网 IP →（界面侧 GPS）→ IPv4 公网 IP 展开，见 location.js。
+ */
+import { LOCATION_MISMATCH_KM, PRECIPITATION_LABEL } from './constants.js'
+import { missingSettings } from './settings.js'
+import { resolveLocation, placeFromCoordinates } from './location.js'
+import { fetchCurrent, fetchHourly, fetchDaily, fetchAir, fetchAlerts, pickAirIndex } from './fetch.js'
+import { round, visibility, hourMinute, monthDay, nowHourMinute, windName, moonPhaseName } from './format.js'
+import { msg } from './texts.js'
+
+async function optional(loader) {
+  try {
+    return await loader()
+  } catch {
+    return null
+  }
+}
+
+export async function buildSummary(state, settings, override = null, options = {}) {
+  const missing = missingSettings(settings)
+  if (missing.length) return { ok: false, configured: false, missing, error: msg('missingConfig', { fields: missing.join('、') }) }
+  const opts = options && typeof options === 'object' ? options : {}
+  const requestedLocation = typeof opts.location === 'string' ? opts.location.trim() : ''
+  const clientLat = Number(override?.lat)
+  const clientLon = Number(override?.lon)
+  const hasClientPoint = Number.isFinite(clientLat) && Number.isFinite(clientLon)
+  let place
+  try {
+    if (requestedLocation) {
+      // Bot 调用可以指定地点；显式地点优先于插件默认位置。
+      place = await resolveLocation(state, settings, requestedLocation)
+      place.placeSource = 'request'
+    } else if (settings.location) {
+      place = await resolveLocation(state, settings, settings.location)
+      place.placeSource = 'configured'
+    } else if (hasClientPoint) {
+      place = { ...(await placeFromCoordinates(state, settings, clientLat, clientLon)), placeSource: 'gps' }
+    } else {
+      place = await resolveLocation(state, settings, '')
+    }
+  } catch (error) {
+    return { ok: false, configured: true, needsLocation: true, error: error?.message ?? String(error) }
+  }
+  const [current, hourly, daily, air, alerts] = await Promise.all([
+    optional(() => fetchCurrent(state, settings, place)),
+    optional(() => fetchHourly(state, settings, place, settings.hourlyHours)),
+    // 多取一天作「今天」，展示的是明天起的 dailyDays 天。
+    optional(() => fetchDaily(state, settings, place, Math.min(settings.dailyDays + 1, 10))),
+    optional(() => fetchAir(state, settings, place)),
+    optional(() => fetchAlerts(state, settings, place)),
+  ])
+  if (!current && !hourly && !daily) {
+    return { ok: false, configured: true, error: msg('noData') }
+  }
+  const condition = current?.condition ?? {}
+  const firstDay = Array.isArray(daily?.days) ? daily.days[0] : null
+  const airIndex = pickAirIndex(air?.indexes)
+  const dayEntry = (day) => ({
+    date: monthDay(day.forecastStartTime, place.tz),
+    code: day.daytime?.condition?.code ?? '',
+    textDay: day.daytime?.condition?.text ?? '',
+    textNight: day.nighttime?.condition?.text ?? '',
+    min: Number(day.temperatureMin?.value),
+    max: Number(day.temperatureMax?.value),
+    avg: Number(day.temperatureAvg?.value),
+    precip: Number(day.daytime?.precipitation?.amount?.value) || 0,
+    pop: Number(day.daytime?.precipitation?.probability) || 0,
+    uvMax: day.uvIndexMax ?? null,
+    humidity: Number(day.daytime?.humidity),
+    wind: windName(day.daytime?.wind?.direction?.compass),
+    windScale: day.daytime?.wind?.scale ?? null,
+    sunrise: hourMinute(day.astro?.sunrise, place.tz),
+    sunset: hourMinute(day.astro?.sunset, place.tz),
+    moonrise: hourMinute(day.astro?.moonrise, place.tz),
+    moonset: hourMinute(day.astro?.moonset, place.tz),
+    moonPhase: moonPhaseName(day.astro?.moonPhase),
+  })
+  return {
+    ok: true,
+    configured: true,
+    place: {
+      name: place.name,
+      adm1: place.adm1,
+      adm2: place.adm2,
+      lat: Number(place.lat),
+      lon: Number(place.lon),
+      tz: place.tz,
+      source: place.placeSource ?? 'configured',
+      ipFamily: place.ipFamily ?? '',
+    },
+    updatedAt: new Date().toISOString(),
+    localTime: nowHourMinute(place.tz),
+    refreshMinutes: settings.refreshMinutes,
+    lang: settings.apiLang,
+    langSetting: settings.lang,
+    tempUnit: settings.tempUnit,
+    iconStyle: settings.iconStyle,
+    autoLocate: settings.autoLocate,
+    hourlyHours: settings.hourlyHours,
+    dailyDays: settings.dailyDays,
+    hasLocation: Boolean(requestedLocation || settings.location),
+    mismatchKm: LOCATION_MISMATCH_KM,
+    current: current
+      ? {
+          code: condition.code ?? '',
+          text: condition.text ?? '',
+          temperature: Number(current.temperature?.value),
+          feelsLike: Number(current.feelsLike?.value),
+          humidity: Number(current.humidity),
+          wind: windName(current.wind?.direction?.compass),
+          windScale: current.wind?.scale ?? null,
+          windSpeed: Number(current.wind?.speed?.value),
+          windSpeedUnit: current.wind?.speed?.unit ?? 'm/s',
+          windGust: Number(current.windGust?.value),
+          windGustUnit: current.windGust?.unit ?? 'm/s',
+          pressure: Number(current.pressure?.value),
+          visibility: visibility(current.visibility?.value, current.visibility?.unit),
+          precipitation: Number(current.precipitation?.amount?.value),
+          precipitationType: PRECIPITATION_LABEL[String(current.precipitation?.type ?? '')] ?? '',
+          dewPoint: Number(current.dewPoint?.value),
+          cloudCover: Number(current.cloudCover),
+          uvIndex: current.uvIndex ?? null,
+        }
+      : null,
+    today: firstDay
+      ? {
+          ...dayEntry(firstDay),
+          civilDawn: hourMinute(firstDay.astro?.civilDawn, place.tz),
+          civilDusk: hourMinute(firstDay.astro?.civilDusk, place.tz),
+          solarNoon: hourMinute(firstDay.astro?.solarNoon, place.tz),
+        }
+      : null,
+    hourly: (Array.isArray(hourly?.hours) ? hourly.hours : []).map((hour) => ({
+      time: hourMinute(hour.forecastTime, place.tz),
+      code: hour.condition?.code ?? '',
+      text: hour.condition?.text ?? '',
+      temp: Number(hour.temperature?.value),
+      feelsLike: Number(hour.feelsLike?.value),
+      humidity: Number(hour.humidity),
+      wind: windName(hour.wind?.direction?.compass),
+      windScale: hour.wind?.scale ?? null,
+      precip: Number(hour.precipitation?.amount?.value) || 0,
+      pop: Number(hour.precipitation?.probability) || 0,
+      uv: hour.uvIndex ?? null,
+    })),
+    // 展示的是「明天 / 后天 / 大后天」；今天的数据用于标题区与天文区块。
+    daily: (Array.isArray(daily?.days) ? daily.days.slice(1, settings.dailyDays + 1) : []).map(dayEntry),
+    air: airIndex
+      ? {
+          name: String(airIndex.name ?? 'AQI').replace(/\s*\([^)]*\)/g, '').trim() || 'AQI',
+          standard: airIndex.code ?? '',
+          aqi: airIndex.aqiDisplay ?? round(airIndex.aqi),
+          category: airIndex.category ?? '',
+          level: airIndex.level ?? '',
+          primary: airIndex.primaryPollutant?.fullName ?? airIndex.primaryPollutant?.name ?? '',
+          pollutants: (Array.isArray(air?.pollutants) ? air.pollutants : []).map((item) => ({
+            code: item.code ?? '',
+            name: item.name ?? item.code ?? '',
+            value: item.concentration?.value,
+            unit: item.concentration?.unit ?? '',
+          })),
+          sources: Array.isArray(air?.metadata?.attributions) ? air.metadata.attributions : [],
+        }
+      : null,
+    alerts: (alerts?.alerts ?? []).map((alert) => ({
+      headline: alert.headline ?? alert.eventType?.name ?? '天气预警',
+      event: alert.eventType?.name ?? '',
+      code: alert.eventType?.code ?? '',
+      color: alert.color?.code ?? '',
+      severity: alert.severity ?? '',
+      effective: alert.effectiveTime ?? '',
+      expire: alert.expireTime ?? '',
+      sender: alert.senderName ?? '',
+      description: alert.description ?? '',
+      instruction: alert.instruction ?? '',
+    })),
+    alertSources: Array.isArray(alerts?.attributions) ? alerts.attributions : [],
+  }
+}

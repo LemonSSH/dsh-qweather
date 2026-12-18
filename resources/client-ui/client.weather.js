@@ -1,0 +1,613 @@
+/**
+ * dsh-qweather Web UI 模块：天气小窗（shell.overlay）。
+ * 尽量展示接口能取到的全部数据：实况指标、今日天文、逐小时、多日预报、
+ * 空气质量与全部污染物、紫外线分级、预警全文；预警区末尾是预警接口归因原文，
+ * 右下角是通用归因；标题行紧跟定位图钉的是刷新按钮（请求期间图标旋转）。
+ */
+window.__ModuleLoader__.load({
+  id: '@LemonSSH/dsh-qweather',
+  chunk: 'client.weather.js',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+
+    return function createWeather(runtime, format, icons, chrome, meta, transfer) {
+      const { T, patch, refresh, detectLocation, setWeatherOpen, setSettingsOpen, callJson, locateLabel } = runtime
+      const { importSettings: importSettingsFile } = transfer
+      const { FloatingWindow, useWindowChrome } = chrome
+      const { WeatherGlyph, PinIcon, RefreshIcon, alertStyle } = icons
+      const {
+        degree,
+        toDisplayTemp,
+        degRange,
+        updatedClock,
+        percentOf,
+        aqiColor,
+        valueOf,
+        pollutantLabel,
+        uvLevel,
+        distanceKm,
+        placeSub,
+      } = format
+      const { QWEATHER_HOME_URL, QWEATHER_ATTRIBUTION_URL, delay } = meta
+
+      // 以下辅助只捕获装配期的稳定引用，提到组件外建一次，
+      // 免得小窗每次重渲染（每次 store 通知都会）重新分配这些闭包。
+      const isParticle = (item) => /^pm/i.test(String(item?.code ?? item?.name ?? ''))
+
+      const cell = (label, value, key) =>
+        h('div', { className: 'qw-cell', key: key ?? label }, h('span', null, label), h('b', null, value))
+
+      /** 一行胶囊：标签 + 值（+ 可选备注），替代成片的 qw-poll 手工拼装。 */
+      const poll = (label, value, note) =>
+        h(
+          'span',
+          { className: 'qw-poll' },
+          h('span', { className: 'qw-muted' }, label),
+          h('b', null, value),
+          note ? h('span', { className: 'qw-muted' }, note) : null,
+        )
+
+      /** 统一的小窗分区：标题行 + 内容；标题文案由调用方给出。 */
+      const section = (title, ...body) =>
+        h('div', null, h('div', { className: 'qw-caption' }, h('span', null, title)), ...body)
+
+      /** 提示区的平铺操作条：无上边框，内部按钮自行换行。 */
+      const flatActions = (...children) =>
+        h('div', { className: 'qw-actions', style: { borderTop: 'none', paddingTop: 0 } }, ...children)
+
+      /** 风向 + 风力：风级后缀随语言变化，读取的是装配后的最新文案字典。 */
+      const windText = (wind, scale) => `${wind ?? '–'}${scale ? `${scale}${T.windScaleSuffix ?? ''}` : ''}`
+
+      const alertCard = (alert, index) =>
+        h(
+          'div',
+          { className: 'qw-alert', key: `${alert.headline}-${index}`, style: { borderLeftColor: alertStyle(alert.color).color } },
+          h('div', null, alert.headline),
+          h(
+            'div',
+            { className: 'qw-note' },
+            [
+              alert.event,
+              alert.color ? `${T.colorLabel ?? ''} ${(T.colorNames ?? {})[alert.color] ?? alert.color}` : '',
+              alert.severity,
+              alert.sender,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          ),
+          alert.effective || alert.expire
+            ? h('div', { className: 'qw-note' }, `${alert.effective ?? '–'} → ${alert.expire ?? '–'}`)
+            : null,
+          alert.description ? h('div', { className: 'qw-note' }, alert.description) : null,
+          alert.instruction ? h('div', { className: 'qw-note' }, `${T.defense}：${alert.instruction}`) : null,
+        )
+
+      const applyDetected = async (place) => {
+        const target = place?.name || `${place?.lon},${place?.lat}`
+        if (!target) return
+        try {
+          const result = await callJson('/qweather/settings', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ location: target }),
+          })
+          if (!result.ok) return
+          await delay(1600)
+          await refresh()
+          patch({ detectedDismissed: true })
+        } catch {
+          // 保存失败时保留提示，用户可以再点一次。
+        }
+      }
+
+      function WeatherWindow() {
+        const state = runtime.useStore()
+        const windowUi = useWindowChrome()
+        const [transferState, setTransferState] = React.useState({ busy: false, status: '' })
+        const importInput = React.useRef(null)
+        // 组件常驻挂载：每次重新打开小窗清掉上一次导入的临时提示。
+        React.useEffect(() => {
+          if (state.weatherOpen) setTransferState({ busy: false, status: '' })
+        }, [state.weatherOpen])
+        if (!state.weatherOpen) return null
+
+        const data = state.data
+        const ready = data?.ok === true
+        const current = data?.current ?? null
+        const today = data?.today ?? null
+        const air = data?.air ?? null
+        const alerts = Array.isArray(data?.alerts) ? data.alerts : []
+        // 预警归因原文（含「国家预警信息发布中心」这类来源声明）：接口要求随预警数据原样展示，
+        // 因此放在预警区末尾；与规范链接重复的那条不再出现，空气质量归因仍在「关于」页。
+        const alertNotes = [...new Set(Array.isArray(data?.alertSources) ? data.alertSources : [])].filter(
+          (note) => String(note) !== QWEATHER_ATTRIBUTION_URL,
+        )
+        const hourly = Array.isArray(data?.hourly) ? data.hourly : []
+        const dailyList = Array.isArray(data?.daily) ? data.daily : []
+        const unit = data?.tempUnit === 'f' ? 'f' : 'c'
+        const deg = (value) => degree(toDisplayTemp(value, unit), unit)
+        const uvValues = hourly.map((hour) => Number(hour.uv)).filter((value) => Number.isFinite(value))
+        const maxHourlyUv = uvValues.length ? Math.max(...uvValues) : null
+        const needsSetup = Boolean(data) && (data.configured !== true || (Array.isArray(data.missing) && data.missing.length > 0))
+        // 首次使用（还没有任何凭据）：界面只留「设置」与「导入设置」两个入口。
+        const firstRun = Boolean(data) && data.configured === false
+
+        /** 首次使用 / 维护页共用：选中 .yml（与受保护时的 .key）后交给 Host 恢复设置。 */
+        const runImport = async (event) => {
+          // 先把 FileList 拷成数组再清空 input：直接清空可能让 live 的 FileList 一起变空。
+          const files = Array.from(event.target.files ?? [])
+          event.target.value = ''
+          if (!files.length) return
+          setTransferState({ busy: true, status: T.importing })
+          const result = await importSettingsFile(files)
+          setTransferState({ busy: false, status: result.ok ? T.imported : String(result.error ?? T.unavailable) })
+        }
+
+        const pollutants = Array.isArray(air?.pollutants) ? air.pollutants : []
+        const particles = pollutants.filter(isParticle)
+        const gases = pollutants.filter((item) => !isParticle(item))
+
+        // 定位与手动位置的比较：超过阈值才提示用户选择。
+        const detectedPlace = state.detected.status === 'ok' ? state.detected.place : null
+        const configuredPlace = data?.configured === true ? data?.place ?? null : null
+        const gapKm = detectedPlace && configuredPlace ? distanceKm(detectedPlace, configuredPlace) : null
+        const mismatch =
+          Boolean(detectedPlace && configuredPlace && !state.detectedDismissed) &&
+          (gapKm === null || gapKm > Number(data?.mismatchKm ?? 25))
+
+        return h(
+          FloatingWindow,
+          {
+            label: `${T.title} · ${data?.place?.name ?? ''}`,
+            onClose: () => setWeatherOpen(false),
+            style: windowUi.style,
+            boxRef: windowUi.boxRef,
+            grip: windowUi.renderGrip(T.resize ?? 'Resize'),
+          },
+          h(
+            'div',
+            { className: 'qw-head', onPointerDown: windowUi.startDrag },
+            h(
+              'span',
+              { className: 'qw-head-glyph' },
+              WeatherGlyph({ code: current?.code ?? today?.code, size: 42 }),
+            ),
+            h(
+              'div',
+              { className: 'qw-head-main' },
+              h(
+                'div',
+                { className: 'qw-head-title' },
+                h('span', null, data?.place?.name ?? T.title),
+                ready && placeSub(data?.place) ? h('span', { className: 'qw-head-region' }, placeSub(data?.place)) : null,
+                data?.place?.source && data.place.source !== 'configured'
+                  ? h(
+                      'span',
+                      {
+                        className: 'qw-head-pin',
+                        title: `${T.autoLocate} · ${locateLabel(data.place)}`,
+                      },
+                      h(PinIcon, { size: 12 }),
+                    )
+                  : null,
+                // 刷新按钮：由底部操作条移到标题行、紧跟定位图钉。请求进行中 data-pending 让图标转圈，
+                // 请求结束（store.pending 落回 false）后属性消失，图标恢复静止显示。
+                // 手动点击带 force=1：Host 重建摘要，updatedAt（副标题的「更新于」）随之推进。
+                // 首次使用还没凭据，刷新没有意义：整个按钮不出现。
+                firstRun
+                  ? null
+                  : h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'qw-head-btn',
+                        onClick: () => refresh({ force: true }),
+                        disabled: state.pending,
+                        'data-pending': state.pending ? 'true' : undefined,
+                        'aria-label': T.refresh,
+                        title: T.refresh,
+                      },
+                      h(RefreshIcon, { size: 14 }),
+                    ),
+              ),
+              firstRun
+                ? null
+                : h(
+                    'div',
+                    { className: 'qw-head-sub' },
+                    ready
+                      ? [current?.text ?? today?.textDay, data.updatedAt ? `${T.updatedAt ?? 'Updated'} ${updatedClock(data.updatedAt)}`.trim() : '']
+                          .filter(Boolean)
+                          .join(' · ')
+                      : state.pending
+                        ? T.loading
+                        : state.error || T.unavailable,
+                  ),
+              ready && current
+                ? h(
+                    'div',
+                    { className: 'qw-head-temp' },
+                    h('b', null, deg(current.temperature)),
+                    h('span', { className: 'qw-temp-meta' },
+                      [
+                        `${T.feels} ${deg(current.feelsLike)}`,
+                        today ? `${T.today} ${degRange(today.min, today.max, unit)}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · '),
+                    ),
+                  )
+                : null,
+            ),
+            h('button', { type: 'button', className: 'qw-close', onClick: () => setWeatherOpen(false), 'aria-label': T.close, title: T.close }, '✕'),
+          ),
+
+          mismatch
+            ? h(
+                'div',
+                { className: 'qw-locate', role: 'group', 'aria-label': T.detectMismatch },
+                h(
+                  'div',
+                  { className: 'qw-locate-head' },
+                  h(PinIcon, { size: 14 }),
+                  h('span', { className: 'qw-locate-title' }, T.detectMismatch),
+                  h('span', { className: 'qw-pill' }, locateLabel(state.detected)),
+                ),
+                h(
+                  'div',
+                  { className: 'qw-compare' },
+                  h(
+                    'span',
+                    { className: 'qw-place-card', 'data-active': 'true', title: detectedPlace.name },
+                    h('b', null, detectedPlace.name),
+                    h('span', null, placeSub(detectedPlace) || T.detectedAt),
+                  ),
+                  h(
+                    'span',
+                    { className: 'qw-between' },
+                    gapKm !== null ? T.distanceShort.replace('{km}', String(Math.round(gapKm))) : '≠',
+                    h('span', { 'aria-hidden': 'true' }, '→'),
+                  ),
+                  h(
+                    'span',
+                    { className: 'qw-place-card', title: configuredPlace.name },
+                    h('b', null, configuredPlace.name),
+                    h('span', null, placeSub(configuredPlace) || T.configuredAt),
+                  ),
+                ),
+                flatActions(
+                  h(
+                    'button',
+                    { type: 'button', className: 'qw-button', 'data-primary': true, onClick: () => applyDetected(detectedPlace) },
+                    `${T.useDetected}「${detectedPlace.name}」`,
+                  ),
+                  h(
+                    'button',
+                    { type: 'button', className: 'qw-button', onClick: () => patch({ detectedDismissed: true }) },
+                    `${T.keepConfigured}「${configuredPlace.name}」`,
+                  ),
+                ),
+              )
+            : null,
+
+          data?.needsLocation
+            ? h(
+                'div',
+                { className: 'qw-locate' },
+                h(
+                  'div',
+                  { className: 'qw-locate-head' },
+                  h(PinIcon, { size: 14 }),
+                  h('span', { className: 'qw-locate-title' }, T.locateFailed),
+                ),
+                h('div', { className: 'qw-note' }, data.error ?? ''),
+                flatActions(
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'qw-button',
+                      'data-primary': true,
+                      disabled: state.detected.status === 'working',
+                      onClick: () => detectLocation(),
+                    },
+                    T.relocate,
+                  ),
+                  h('button', { type: 'button', className: 'qw-button', onClick: () => setSettingsOpen(true) }, T.settings),
+                ),
+              )
+            : null,
+
+          firstRun
+            ? flatActions(
+                h(
+                  'button',
+                  { type: 'button', className: 'qw-button', 'data-primary': true, onClick: () => setSettingsOpen(true) },
+                  T.settings,
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'qw-button',
+                    disabled: transferState.busy,
+                    onClick: () => importInput.current?.click(),
+                  },
+                  transferState.busy ? T.importing : T.importSettings,
+                ),
+                h('input', {
+                  type: 'file',
+                  multiple: true,
+                  accept: '.yml,.yaml,.key,.txt',
+                  ref: importInput,
+                  onChange: runImport,
+                  style: { display: 'none' },
+                  'aria-hidden': 'true',
+                }),
+                transferState.status
+                  ? h('span', { className: 'qw-note', style: { flexBasis: '100%' } }, transferState.status)
+                  : null,
+              )
+            : needsSetup
+              ? h(
+                  'div',
+                  { className: 'qw-form' },
+                  h('div', { className: 'qw-note', style: { color: 'var(--dsw-alias-state-warn-primary)' } }, T.needsConfig),
+                  h(
+                    'div',
+                    { className: 'qw-actions' },
+                    h('button', { type: 'button', className: 'qw-button', 'data-primary': true, onClick: () => setSettingsOpen(true) }, T.settings),
+                  ),
+                )
+              : null,
+
+          state.error && !needsSetup && !ready && !data?.needsLocation ? h('div', { className: 'qw-error' }, state.error) : null,
+
+          ready && current
+            ? section(
+                T.now,
+                h(
+                  'div',
+                  { className: 'qw-grid' },
+                  cell(T.humidity, percentOf(current.humidity)),
+                  cell(T.wind, windText(current.wind, current.windScale)),
+                  cell(T.windSpeed, valueOf(current.windSpeed, ` ${current.windSpeedUnit}`)),
+                  cell(T.gust, valueOf(current.windGust, ` ${current.windGustUnit}`)),
+                  cell(T.pressure, Number.isFinite(Number(current.pressure)) ? `${Math.round(Number(current.pressure))} hPa` : '–'),
+                  cell(T.visibility, current.visibility ?? '–'),
+                  cell(T.dew, deg(current.dewPoint)),
+                  cell(T.cloud, percentOf(current.cloudCover)),
+                  cell(T.precip, `${valueOf(current.precipitation, ' mm')}${current.precipitationType ? ` ${current.precipitationType}` : ''}`),
+                ),
+              )
+            : null,
+
+          ready && hourly.length
+            ? section(
+                T.hourly.replace('{n}', String(hourly.length)),
+                h(
+                  'div',
+                  { className: 'qw-hours' },
+                  [
+                    // 前置「现在」列：用实况数据锚定时间线，随后的列为逐小时预报。
+                    ready && current
+                      ? {
+                          now: true,
+                          time: T.nowColumn ?? '现在',
+                          code: current.code,
+                          text: current.text,
+                          temp: current.temperature,
+                          humidity: current.humidity,
+                          wind: current.wind,
+                          windScale: current.windScale,
+                        }
+                      : null,
+                    ...hourly,
+                  ]
+                    .filter(Boolean)
+                    .map((hour, index) =>
+                      h(
+                        'div',
+                        {
+                          className: 'qw-hour',
+                          key: `${hour.time}-${index}`,
+                          'data-now': hour.now ? 'true' : undefined,
+                          title: `${hour.time} ${hour.text} ${deg(hour.temp)} ${T.humidity}${percentOf(hour.humidity)} ${windText(hour.wind, hour.windScale)}`,
+                        },
+                        h('span', { className: 'qw-muted' }, hour.time),
+                        WeatherGlyph({ code: hour.code, size: 18 }),
+                        h('b', null, deg(hour.temp)),
+                        h('span', { className: 'qw-muted' }, hour.pop > 0 ? percentOf(hour.pop) : percentOf(hour.humidity)),
+                      ),
+                    ),
+                ),
+              )
+            : null,
+
+          ready && dailyList.length
+            ? section(
+                T.daily.replace('{n}', String(dailyList.length)),
+                h(
+                  'div',
+                  { className: 'qw-days' },
+                  dailyList.map((day, index) =>
+                    h(
+                      'div',
+                      {
+                        className: 'qw-day',
+                        key: `${day.date}-${index}`,
+                        // 次要信息（日出日落 / 月升月落 / 月相）收进悬停提示，行内只留高频项。
+                        title: `${day.date} · ${T.sunrise} ${day.sunrise ?? '–'} · ${T.sunset} ${day.sunset ?? '–'} · ${T.moonrise} ${day.moonrise ?? '–'} · ${T.moonset} ${day.moonset ?? '–'} · ${T.moon} ${day.moonPhase ?? '–'}`,
+                      },
+                      h(
+                        'div',
+                        { className: 'qw-day-main' },
+                        h('span', { className: 'qw-muted' }, day.date),
+                        WeatherGlyph({ code: day.code, size: 18 }),
+                        h('span', null, `${day.textDay || '–'} / ${day.textNight || '–'}`),
+                        h('b', null, degRange(day.min, day.max, unit)),
+                      ),
+                      h(
+                        'div',
+                        { className: 'qw-day-sub' },
+                        h('span', null, `${T.pop} ${percentOf(day.pop)}`),
+                        h('span', null, `${T.precip} ${valueOf(day.precip, ' mm')}`),
+                        h('span', null, `${T.uv} ${day.uvMax ?? '–'}`),
+                        h('span', null, `${T.humidity} ${percentOf(day.humidity)}`),
+                        h('span', null, windText(day.wind, day.windScale)),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            : null,
+
+          ready && air
+            ? section(
+                T.air,
+                h(
+                  'div',
+                  { className: 'qw-note' },
+                  h('i', { className: 'qw-aqi', style: { background: aqiColor(air.level) } }),
+                  `${air.name} ${air.aqi}${air.category ? ` · ${air.category}` : ''}${air.level ? ` · ${T.levelLabel ?? ''} ${air.level}` : ''}${air.primary ? ` · ${T.primary} ${air.primary}` : ''}`,
+                ),
+                air.pollutants?.length
+                  ? h(
+                      'div',
+                      { style: { marginTop: '6px' } },
+                      // 颗粒物（PM2.5 / PM10）与气体污染物分两行显示。
+                      [particles, gases].map((group, groupIndex) =>
+                        group.length
+                          ? h(
+                              'div',
+                              { className: 'qw-polls', key: `group-${groupIndex}`, style: groupIndex === 0 ? undefined : { marginTop: '6px' } },
+                              group.map((item, index) =>
+                                h(
+                                  'span',
+                                  { className: 'qw-poll', key: `${item.name}-${index}` },
+                                  h('span', { className: 'qw-muted' }, pollutantLabel(item.name)),
+                                  h('b', null, valueOf(item.value, '', 3)),
+                                  h('span', { className: 'qw-muted' }, item.unit),
+                                ),
+                              ),
+                            )
+                          : null,
+                      ),
+                    )
+                  : null,
+                // 接口归因原文集中在「设置 → 关于」页的「归因·和风天气」区块；通用归因见窗口右下角。
+              )
+            : null,
+
+          ready && (today || current)
+            ? section(
+                T.uvSection,
+                h(
+                  'div',
+                  { className: 'qw-polls' },
+                  current && Number.isFinite(Number(current.uvIndex))
+                    ? poll(T.uvNow, String(current.uvIndex), uvLevel(current.uvIndex))
+                    : null,
+                  today && Number.isFinite(Number(today.uvMax))
+                    ? poll(T.uvPeak, String(today.uvMax), uvLevel(today.uvMax))
+                    : null,
+                  maxHourlyUv !== null && maxHourlyUv !== Number(today?.uvMax)
+                    ? poll(T.uvMaxWindow.replace('{n}', String(hourly.length)), String(maxHourlyUv), uvLevel(maxHourlyUv))
+                    : null,
+                ),
+              )
+            : null,
+
+          ready && today
+            ? section(
+                T.sunMoon,
+                // 太阳一行：日出 → 正午 → 日落
+                h(
+                  'div',
+                  { className: 'qw-polls' },
+                  poll(T.sunrise, today.sunrise ?? '–'),
+                  poll(T.noon, today.solarNoon ?? '–'),
+                  poll(T.sunset, today.sunset ?? '–'),
+                ),
+                // 月亮一行：月升 → 月落 → 月相
+                h(
+                  'div',
+                  { className: 'qw-polls', style: { marginTop: '6px' } },
+                  poll(T.moonrise, today.moonrise ?? '–'),
+                  poll(T.moonset, today.moonset ?? '–'),
+                  poll(T.moon, today.moonPhase ?? '–'),
+                ),
+              )
+            : null,
+
+          ready
+            ? h(
+                'div',
+                null,
+                h(
+                  'div',
+                  { className: 'qw-caption' },
+                  h('span', null, T.alerts),
+                  // 数量只在有预警时显示，措辞为「共 n 条预警」；无预警时保持标题干净。
+                  alerts.length ? h('span', null, T.alertsCount.replace('{n}', String(alerts.length))) : null,
+                ),
+                alerts.length
+                  ? h('div', { className: 'qw-days' }, alerts.map(alertCard))
+                  : h('div', { className: 'qw-note' }, T.noAlerts),
+                alertNotes.length
+                  ? h(
+                      'div',
+                      {
+                        className: 'qw-note',
+                        style: {
+                          marginTop: '6px',
+                          padding: '6px 9px',
+                          border: '1px solid var(--dsw-alias-border-l1)',
+                          borderRadius: '8px',
+                          background: 'var(--dsw-alias-bg-layer-1)',
+                          display: 'grid',
+                          gap: '2px',
+                          wordBreak: 'break-all',
+                        },
+                      },
+                      alertNotes.map((note, index) => h('div', { key: `alert-attr-${index}` }, note)),
+                    )
+                  : null,
+              )
+            : null,
+
+          firstRun
+            ? null
+            : h(
+                'div',
+                { className: 'qw-actions' },
+                // 刷新已上移到标题行，这一行只留「设置」与右下角通用归因。
+                h('button', { type: 'button', className: 'qw-button', onClick: () => setSettingsOpen(true) }, T.settings),
+                // 右下角通用归因：预警归因在上方预警区末尾，规范链接与空气质量归因在「关于」页。
+                data?.updatedAt
+                  ? h(
+                      'span',
+                      { className: 'qw-src' },
+                      h(
+                        'a',
+                        {
+                          className: 'qw-link',
+                          href: QWEATHER_HOME_URL,
+                          target: '_blank',
+                          rel: 'noreferrer noopener',
+                          title: QWEATHER_HOME_URL,
+                        },
+                        T.poweredBy ?? '天气服务由和风天气驱动',
+                      ),
+                      ` · ${T.attrNote}`,
+                    )
+                  : null,
+              ),
+        )
+      }
+
+      return WeatherWindow
+    }
+  },
+})

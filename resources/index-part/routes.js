@@ -1,0 +1,397 @@
+/**
+ * dsh-qweather Host 模块：/qweather/* 同源 HTTP 路由。
+ * 给 Web UI 提供摘要、设置读写（独立存储文件）、定位、语言文件，以及给 bot 的结构化汇总。
+ */
+import { createHash, createPublicKey } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { dirname } from 'node:path'
+import { readFile, stat } from 'node:fs/promises'
+import { QWeatherError } from './errors.js'
+import { DEFAULTS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, ICON_STYLE_CHOICES, localeFileOf } from './constants.js'
+import {
+  readSettings,
+  normalizeHost,
+  normalizeRefreshMinutes,
+  normalizeChoice,
+  normalizeIconStyle,
+  missingSettings,
+} from './settings.js'
+import { loadPrivateKey, clearAuth, invalidKeyMessage } from './auth.js'
+import { readStore, writeStore, RESET_VALUES, CREDENTIAL_FIELDS } from './store.js'
+import { exportSettings, importSettings } from './transfer.js'
+import { cachedRequest } from './request.js'
+import { buildSummary } from './summary.js'
+import { buildBotSummary } from './bot.js'
+import { locatePlace } from './location.js'
+import { checkUpdate } from './update.js'
+import { msg, setMessagesLang } from './texts.js'
+
+const ORIGIN = 'http://127.0.0.1'
+
+const EDITABLE_FIELDS = [
+  'apiHost',
+  'projectId',
+  'keyId',
+  'developerId',
+  'privateKey',
+  'privateKeyPath',
+  'privateKeyName',
+  'location',
+  'lang',
+  'tempUnit',
+  'iconStyle',
+  'cacheMinutes',
+  'refreshMinutes',
+  'publicKey',
+  'publicKeyName',
+  'autoLocate',
+  'hourlyHours',
+  'dailyDays',
+]
+
+/** 每个可编辑字段的归一化：返回 undefined 表示该值不写入。 */
+const FIELD_NORMALIZERS = {
+  cacheMinutes(value) {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : undefined
+  },
+  refreshMinutes: (value) => normalizeRefreshMinutes(value),
+  autoLocate: (value) => value !== false,
+  hourlyHours: (value) => normalizeChoice(value, HOURLY_CHOICES, DEFAULTS.hourlyHours),
+  dailyDays: (value) => normalizeChoice(value, DAILY_CHOICES, DEFAULTS.dailyDays),
+  tempUnit: (value) => (value === 'f' ? 'f' : DEFAULTS.tempUnit),
+  iconStyle: (value) => normalizeIconStyle(value),
+  apiHost: (value) => (typeof value === 'string' ? normalizeHost(value) : undefined),
+}
+
+function sendJson(response, status, value) {
+  const body = JSON.stringify(value)
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': Buffer.byteLength(body),
+  })
+  response.end(body)
+}
+
+function readJsonBody(request, limit = 262_144) {
+  return new Promise((resolve, reject) => {
+    let body = ''
+    request.setEncoding('utf8')
+    request.on('data', (chunk) => {
+      body += chunk
+      if (body.length > limit) {
+        reject(new QWeatherError(msg('bodyTooLarge'), 'BODY_TOO_LARGE'))
+        request.destroy()
+      }
+    })
+    request.on('end', () => {
+      if (!body.trim()) return resolve({})
+      try {
+        const parsed = JSON.parse(body)
+        resolve(parsed && typeof parsed === 'object' ? parsed : {})
+      } catch {
+        reject(new QWeatherError(msg('badBody'), 'BAD_BODY'))
+      }
+    })
+    request.on('error', reject)
+  })
+}
+
+/** URL 查询参数转数字；缺省用 NaN，与非法值一样被上层过滤掉。 */
+function numberParam(url, name) {
+  const raw = url.searchParams.get(name)
+  return raw === null ? Number.NaN : Number(raw)
+}
+
+/** 定位查询的 IP 族：只接受 ipv6 / ipv4，缺省走优先的 IPv6。 */
+function familyParam(url) {
+  return url.searchParams.get('family') === 'ipv4' ? 'ipv4' : 'ipv6'
+}
+
+function publicSettings(settings) {
+  const missing = missingSettings(settings)
+  return {
+    ok: true,
+    configured: missing.length === 0,
+    hasLocation: Boolean(settings.location),
+    missing,
+    fields: {
+      apiHost: settings.apiHost,
+      projectId: settings.projectId,
+      keyId: settings.keyId,
+      developerId: settings.developerId,
+      privateKeyPath: settings.privateKeyPath,
+      privateKeyName: settings.privateKeyName,
+      publicKeyName: settings.publicKeyName,
+      location: settings.location,
+      lang: settings.lang,
+      tempUnit: settings.tempUnit,
+      iconStyle: settings.iconStyle,
+      apiLang: settings.apiLang,
+      cacheMinutes: settings.cacheMinutes,
+      refreshMinutes: settings.refreshMinutes,
+      autoLocate: settings.autoLocate,
+      hourlyHours: settings.hourlyHours,
+      dailyDays: settings.dailyDays,
+    },
+    refreshChoices: REFRESH_CHOICES,
+    hourlyChoices: HOURLY_CHOICES,
+    dailyChoices: DAILY_CHOICES,
+    tempUnitChoices: ['c', 'f'],
+    iconStyleChoices: ICON_STYLE_CHOICES,
+    hasPrivateKey: Boolean(settings.privateKey),
+    hasPublicKey: Boolean(settings.publicKey),
+  }
+}
+
+/** 控制台凭据页显示的是公钥内容（去掉首尾空白）的 SHA256，这里算同一份。 */
+function publicKeyFingerprint(settings) {
+  if (!settings.publicKey) return null
+  try {
+    return createHash('sha256').update(settings.publicKey.trim()).digest('hex')
+  } catch {
+    return null
+  }
+}
+
+/** 私钥与公钥是否配对：用私钥导出公钥，再和导入的公钥比较 SPKI。 */
+async function keyPairStatus(state, settings) {
+  if (!settings.publicKey) return 'unknown'
+  try {
+    const privateKey = await loadPrivateKey(state, settings)
+    const derived = createPublicKey(privateKey).export({ type: 'spki', format: 'der' })
+    const declared = createPublicKey(settings.publicKey).export({ type: 'spki', format: 'der' })
+    return Buffer.compare(derived, declared) === 0 ? 'match' : 'mismatch'
+  } catch {
+    return 'unknown'
+  }
+}
+
+// 语言文件与代码分离：resources/index-part/ 的上上级是包根目录的 locale/。
+const LOCALE_DIR = new URL('../../locale/', import.meta.url)
+
+/**
+ * 语言文件按「路径 + mtime + size」缓存解析结果：胶囊每次挂载、每扇一次窗口都会来取
+ * zh-cn（英文界面还要多取一次 en，繁体界面还要多取一次 zh-tw），命中时只剩一次 stat，
+ * 不必反复读盘 + JSON.parse。手工改了 locale/*.json 后 mtime 变化即自动失效；
+ * 读取/解析失败不缓存，下次照常重试。
+ */
+const localeCache = new Map()
+
+/** 读取语言文件：语言码 `zh` 对应 locale/zh-cn.json，其余语言码即文件名。 */
+async function readLocaleFile(lang) {
+  const name = localeFileOf(lang)
+  const file = new URL(`${name}.json`, LOCALE_DIR)
+  const info = await stat(file)
+  const stamp = `${info.mtimeMs}|${info.size}`
+  const cached = localeCache.get(name)
+  if (cached && cached.stamp === stamp) return cached.dict
+  const dict = JSON.parse(await readFile(file, 'utf8'))
+  localeCache.set(name, { stamp, dict })
+  return dict
+}
+
+async function settingsDetail(state, settings, store) {
+  // 每次取详情都重读一次文件：这样保护状态与读取错误都是现场的，不是挂载时的快照。
+  const file = store?.path ? readStore(store.path) : null
+  return {
+    ...publicSettings(settings),
+    publicKeyFingerprint: publicKeyFingerprint(settings),
+    keyPair: await keyPairStatus(state, settings),
+    store: {
+      path: store?.path ?? null,
+      source: store?.source ?? null,
+      error: file ? file.error : (store?.error ?? null),
+      encrypted: file ? file.encrypted === true : false,
+    },
+  }
+}
+
+/**
+ * 把 patch 写进独立设置文件，并热更新运行中的设置。
+ * 写入失败时不动内存状态，返回错误文案；成功返回 null。
+ */
+function commitStore(state, settings, store, patch, rewire) {
+  const fileState = readStore(store.path)
+  if (fileState.error) return fileState.error
+  const merged = { ...(fileState.data ?? {}), ...patch }
+  try {
+    writeStore(store.path, merged)
+  } catch (error) {
+    return msg('writeStoreFailed', { reason: String(error?.message ?? error) })
+  }
+  Object.assign(settings, readSettings(merged))
+  // 语言可能就在这次保存里改了：Host 提示语字典跟着设置走。
+  setMessagesLang(settings.apiLang)
+  if (rewire) {
+    clearAuth(state)
+    state.cache.clear()
+  }
+  return null
+}
+
+/**
+ * 恢复默认：把出厂值写回独立设置文件并清空凭据。
+ * 设置只存于 dsh-qweather-userprofile.yml；拿不到配置目录时直接报错，
+ * 绝不回退去写 profile 的 cordis.patch.yml 行 config。
+ */
+async function resetSettings(hooks = {}) {
+  const { state, settings, store } = hooks
+  if (!store?.path) return { ok: false, error: msg('noStoreDir') }
+  const error = commitStore(state, settings, store, RESET_VALUES, true)
+  return error ? { ok: false, error } : { ok: true, store: 'file' }
+}
+
+async function saveSettings(patch, hooks = {}) {
+  const { state, settings, store } = hooks
+  const next = {}
+  for (const field of EDITABLE_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(patch, field)) continue
+    const normalize = FIELD_NORMALIZERS[field] ?? ((value) => (typeof value === 'string' ? value : undefined))
+    const value = normalize(patch[field])
+    if (value !== undefined) next[field] = value
+  }
+  if (!Object.keys(next).length) return { ok: false, error: msg('nothingToSave') }
+  // 先验证密钥能被解析，免得存进去却签不了名。
+  const invalidKey = invalidKeyMessage(next)
+  if (invalidKey) return { ok: false, error: invalidKey }
+  if (!store?.path) return { ok: false, error: msg('noStoreDir') }
+  // 只写 dsh-qweather-userprofile.yml，并原地热更新运行中的设置（无需重启插件）。
+  const rewire = Object.keys(next).some((field) => CREDENTIAL_FIELDS.includes(field))
+  const error = commitStore(state, settings, store, next, rewire)
+  return error ? { ok: false, error } : { ok: true, saved: Object.keys(next), store: 'file' }
+}
+
+/**
+ * 在系统文件管理器里打开独立设置文件所在目录。
+ * 界面上不再展示设置文件与配套文件的完整路径，改为这个动作：路径不会经界面外泄，
+ * 想看内容的人自己进目录。
+ * Windows 的 explorer 成功时也会以非 0 退出，所以只认 spawn 是否真的起来，不看退出码。
+ */
+function openStoreDirectory(store) {
+  const dir = store?.path ? dirname(store.path) : ''
+  if (!dir) return Promise.resolve({ ok: false, error: msg('noStoreDir') })
+  const [command, args] =
+    process.platform === 'win32' ? ['explorer.exe', [dir]] : process.platform === 'darwin' ? ['open', [dir]] : ['xdg-open', [dir]]
+  return new Promise((resolve) => {
+    let child
+    try {
+      child = spawn(command, args, { detached: true, stdio: 'ignore' })
+    } catch (error) {
+      resolve({ ok: false, error: msg('openDirFailed', { reason: String(error?.message ?? error) }) })
+      return
+    }
+    child.once('error', (error) => resolve({ ok: false, error: msg('openDirNoDesktop', { reason: String(error?.message ?? error) }) }))
+    child.once('spawn', () => {
+      child.unref()
+      resolve({ ok: true, dir })
+    })
+  })
+}
+
+export function routeHandler(settings, state, store) {
+  return async (request, response) => {
+    let url
+    let pathname
+    try {
+      url = new URL(request.url ?? '/', ORIGIN)
+      pathname = url.pathname.replace(/\/+$/, '')
+    } catch {
+      return sendJson(response, 400, { ok: false, error: msg('badUrl') })
+    }
+    try {
+      if (pathname === '/qweather/bot') {
+        if (request.method !== 'GET' && request.method !== 'POST') {
+          return sendJson(response, 405, { ok: false, error: msg('botMethod') })
+        }
+        const input =
+          request.method === 'POST'
+            ? await readJsonBody(request)
+            : {
+                action: url.searchParams.get('action') ?? 'summary',
+                location: url.searchParams.get('location') ?? '',
+              }
+        const action = String(input.action ?? 'summary').toLowerCase()
+        if (action !== 'summary') {
+          return sendJson(response, 400, {
+            ok: false,
+            error: msg('botUnsupportedAction', { action }),
+            supported: ['summary'],
+          })
+        }
+        return sendJson(response, 200, await buildBotSummary(state, settings, input))
+      }
+      if (request.method === 'GET' && pathname === '/qweather/summary') {
+        const lat = numberParam(url, 'lat')
+        const lon = numberParam(url, 'lon')
+        // 坐标无效的请求（abc、NaN）不带 override，免得用垃圾值污染缓存键。
+        const override = Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null
+        const key = `summary:${settings.location}:${settings.hourlyHours}:${settings.dailyDays}:${settings.tempUnit}:${settings.iconStyle}:${override ? `${override.lat},${override.lon}` : ''}`
+        // 手动刷新（force=1）只丢弃摘要层缓存，让 updatedAt 重新生成；
+        // 各接口自己的缓存仍按 cacheMinutes 生效，不会因点一次按钮就全量打接口。
+        if (url.searchParams.get('force') === '1') state.cache.delete(key)
+        const summary = await cachedRequest(state, key, settings.cacheMinutes, () =>
+          buildSummary(state, settings, override),
+        )
+        return sendJson(response, 200, summary)
+      }
+      if (request.method === 'GET' && pathname.startsWith('/qweather/locale/')) {
+        const lang = pathname.slice('/qweather/locale/'.length)
+        try {
+          const dict = await readLocaleFile(lang)
+          return sendJson(response, 200, { ok: true, lang, meta: dict.meta ?? {}, ui: dict.ui ?? {} })
+        } catch {
+          return sendJson(response, 404, { ok: false, error: msg('localeMissing', { lang }) })
+        }
+      }
+      if (request.method === 'GET' && pathname === '/qweather/locate') {
+        if (!settings.autoLocate) {
+          return sendJson(response, 200, { ok: false, disabled: true, error: msg('locateDisabled') })
+        }
+        return sendJson(
+          response,
+          200,
+          await locatePlace(state, settings, numberParam(url, 'lat'), numberParam(url, 'lon'), familyParam(url)),
+        )
+      }
+      if (request.method === 'GET' && pathname === '/qweather/update') {
+        return sendJson(response, 200, await checkUpdate(state, settings))
+      }
+      if (request.method === 'GET' && pathname === '/qweather/settings') {
+        return sendJson(response, 200, await settingsDetail(state, settings, store))
+      }
+      if (request.method === 'POST' && pathname === '/qweather/settings') {
+        const patch = await readJsonBody(request)
+        return sendJson(response, 200, await saveSettings(patch, { state, settings, store }))
+      }
+      // 导出：返回加密的 .yml 与配套 .key 文本，界面负责保存成两个文件。
+      if (request.method === 'POST' && pathname === '/qweather/settings/export') {
+        return sendJson(response, 200, await exportSettings({ settings, store, state }))
+      }
+      // 导入：接收 .yml（与可选的 .key、源文件路径），解密后整体写回并热更新。
+      if (request.method === 'POST' && pathname === '/qweather/settings/import') {
+        const body = await readJsonBody(request)
+        return sendJson(response, 200, await importSettings(body, { state, settings, store }))
+      }
+      if (request.method === 'POST' && pathname === '/qweather/cache/clear') {
+        const cleared = state.cache.size
+        state.cache.clear()
+        return sendJson(response, 200, { ok: true, cleared })
+      }
+      if (request.method === 'POST' && pathname === '/qweather/store/open') {
+        return sendJson(response, 200, await openStoreDirectory(store))
+      }
+      if (request.method === 'POST' && pathname === '/qweather/settings/reset') {
+        return sendJson(response, 200, await resetSettings({ state, settings, store }))
+      }
+      return sendJson(response, 404, { ok: false, error: msg('unknownRoute') })
+    } catch (error) {
+      return sendJson(response, 200, {
+        ok: false,
+        configured: missingSettings(settings).length === 0,
+        error: error?.message ?? String(error),
+      })
+    }
+  }
+}

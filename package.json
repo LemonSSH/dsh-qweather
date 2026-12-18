@@ -1,0 +1,39 @@
+{
+  "name": "@LemonSSH/dsh-qweather",
+  "version": "0.0.22+261218",
+  "private": true,
+  "author": "LemonSSH",
+  "license": "MIT",
+  "homepage": "https://github.com/LemonSSH/dsh-qweather#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LemonSSH/dsh-qweather.git"
+  },
+  "bugs": "https://github.com/LemonSSH/dsh-qweather/issues",
+  "description": "QWeather (和风天气) queries for DSH: an agent tool plus a composer-dock weather chip.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./resources/client-ui/client-ui.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "resources/index-part/*.js",
+    "resources/client-ui/*.js",
+    "dsh-qweather.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "LICENSE",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./dsh-qweather.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  }
+}
