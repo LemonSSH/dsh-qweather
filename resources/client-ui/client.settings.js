@@ -510,6 +510,17 @@ window.__ModuleLoader__.load({
                       { className: 'qw-field', key: 'keys' },
                       h('span', null, T.privateKey, h('span', { key: 'req', className: 'qw-req' }, ' *')),
                       h(
+                        'a',
+                        {
+                          className: 'qw-link',
+                          href: 'https://dev.qweather.com/docs/configuration/authentication/#generate-ed25519-key',
+                          target: '_blank',
+                          rel: 'noreferrer noopener',
+                          title: 'https://dev.qweather.com/docs/configuration/authentication/#generate-ed25519-key',
+                        },
+                        T.tutorialLink,
+                      ),
+                      h(
                         'div',
                         { className: 'qw-file-row' },
                         h('button', { type: 'button', className: 'qw-button', onClick: () => publicInput.current?.click() }, T.selectPublicKey),

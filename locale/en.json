@@ -106,6 +106,7 @@
     "resetHint": "Restores the default settings and clears imported credentials; click twice to confirm",
     "credentialsHint": "Create a JWT credential in the QWeather console and upload your public key to that credential",
     "consoleLink": "Open the QWeather console",
+    "tutorialLink": "View tutorial",
     "apiHost": "API Host",
     "apiHostHint": "The dedicated host assigned in the console, e.g. abcxyz.qweatherapi.com",
     "projectId": "Project ID",

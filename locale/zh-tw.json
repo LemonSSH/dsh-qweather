@@ -106,6 +106,7 @@
     "resetHint": "將設置恢復為默認值，並清空已導入的憑據，需連點兩次確認",
     "credentialsHint": "在和風天氣控制台創建 JWT 憑據，並上傳公鑰到該憑據",
     "consoleLink": "打開和風天氣控制台",
+    "tutorialLink": "查看教學",
     "apiHost": "API Host",
     "apiHostHint": "控制台分配的專屬域名，如 abcxyz.qweatherapi.com",
     "projectId": "項目 ID",
