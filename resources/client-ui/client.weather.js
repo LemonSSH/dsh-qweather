@@ -21,6 +21,7 @@ window.__ModuleLoader__.load({
         toDisplayTemp,
         degRange,
         updatedClock,
+        alertTime,
         percentOf,
         aqiColor,
         valueOf,
@@ -59,29 +60,27 @@ window.__ModuleLoader__.load({
       /** 风向 + 风力：风级后缀随语言变化，读取的是装配后的最新文案字典。 */
       const windText = (wind, scale) => `${wind ?? '–'}${scale ? `${scale}${T.windScaleSuffix ?? ''}` : ''}`
 
-      const alertCard = (alert, index) =>
-        h(
+      /** 预警卡片精简：默认只显示标题 + 等级色，长文本折叠在「详情」里，避免多条预警时刷屏。 */
+      const alertCard = (alert, index, tz) => {
+        const meta = [alert.event, alert.severity, alert.sender].filter(Boolean).join(' · ')
+        const detailRows = [
+          meta ? h('div', { className: 'qw-note' }, meta) : null,
+          alert.description ? h('div', { className: 'qw-note' }, alert.description) : null,
+          alert.instruction ? h('div', { className: 'qw-note' }, `${T.defense}：${alert.instruction}`) : null,
+        ].filter(Boolean)
+        return h(
           'div',
           { className: 'qw-alert', key: `${alert.headline}-${index}`, style: { borderLeftColor: alertStyle(alert.color).color } },
           h('div', null, alert.headline),
-          h(
-            'div',
-            { className: 'qw-note' },
-            [
-              alert.event,
-              alert.color ? `${T.colorLabel ?? ''} ${(T.colorNames ?? {})[alert.color] ?? alert.color}` : '',
-              alert.severity,
-              alert.sender,
-            ]
-              .filter(Boolean)
-              .join(' · '),
-          ),
+          // 时间行放在卡片可见区（不放进折叠详情），确保 yyyy-mm-dd hh:mm:ss (UTC±h:mm) 格式直接可见。
           alert.effective || alert.expire
-            ? h('div', { className: 'qw-note' }, `${alert.effective ?? '–'} → ${alert.expire ?? '–'}`)
+            ? h('div', { className: 'qw-note' }, `${alertTime(alert.effective, tz)} → ${alertTime(alert.expire, tz)}`)
             : null,
-          alert.description ? h('div', { className: 'qw-note' }, alert.description) : null,
-          alert.instruction ? h('div', { className: 'qw-note' }, `${T.defense}：${alert.instruction}`) : null,
+          detailRows.length
+            ? h('details', { className: 'qw-alert-details' }, h('summary', null, T.alertDetails ?? 'Details'), ...detailRows)
+            : null,
         )
+      }
 
       const applyDetected = async (place) => {
         const target = place?.name || `${place?.lon},${place?.lat}`
@@ -553,7 +552,7 @@ window.__ModuleLoader__.load({
                   alerts.length ? h('span', null, T.alertsCount.replace('{n}', String(alerts.length))) : null,
                 ),
                 alerts.length
-                  ? h('div', { className: 'qw-days' }, alerts.map(alertCard))
+                  ? h('div', { className: 'qw-days' }, alerts.map((alert, index) => alertCard(alert, index, data.place?.tz)))
                   : h('div', { className: 'qw-note' }, T.noAlerts),
                 alertNotes.length
                   ? h(

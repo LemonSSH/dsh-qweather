@@ -1,6 +1,6 @@
 # dsh-qweather · 和风天气 DSH 插件
 
-![version](https://img.shields.io/badge/version-0.0.23.261221-4c6ef5)
+![version](https://img.shields.io/badge/version-0.0.25.261221-4c6ef5)
 ![license](https://img.shields.io/badge/license-MIT-2f9e44)
 ![platform](https://img.shields.io/badge/platform-DeepSeek%20Harness%20(Web)-6c757d)
 ![auth](https://img.shields.io/badge/auth-JWT%20Ed25519%20(EdDSA)-2f9e44)
@@ -21,70 +21,15 @@
 - **模型工具**：一个 `qweather` 工具，`action` 选择数据种类（见下表）。
 - **Bot 接口**：`GET/POST /qweather/bot` 返回结构化的天气汇总（`qweather.bot.summary.v1`），外部 bot 可直接读取字段后自行总结；`qweather` 工具的 `summary` action 返回同一份 JSON。
 - **界面三表面**：
-  - 收起态胶囊：天气图标、地区、今日温度范围、湿度、AQI（按等级着色），有预警时带最高等级配色的警示三角；
+  - 收起态胶囊：天气图标、地区、今日温度范围、湿度、AQI（按等级着色），有预警时带最高等级配色的警示三角；每一项都可在「设置 → 胶囊」里单独开关，还可以调整最大宽度与字号；
   - 天气小窗：实况 9 项、逐小时、多日预报、空气质量与全部污染物、紫外线分级、日出日落与月升月落、预警全文；标题栏可拖动、右下角可缩放，尺寸位置自动记忆；
-    - 设置窗：「显示 / 位置 / 凭据 / 维护 / 关于」五个选项卡，保存写回 profile 配置，界面不回读私钥；「显示」页可在**线条 / 实心 / 双色 / 单色**四种天气图标画法间切换（下拉选择）；「维护」页可**加密导出 / 导入设置**；「关于」页可**检查更新**（只读查询仓库里的 `version.json`，不下载、不替换文件），插件也会在每日首次运行与每隔 12 小时自动检查一次。
+    - 设置窗：「显示 / 胶囊 / 位置 / 凭据 / 维护 / 关于」六个选项卡，保存写回 profile 配置，界面不回读私钥；「显示」页可在**线条 / 实心 / 双色 / 单色**四种天气图标画法间切换（下拉选择）；「胶囊」页可逐项开关胶囊内容并调整宽度与字号；「维护」页可**加密导出 / 导入设置**；「关于」页可**检查更新**（只读查询仓库里的 `version.json`，不下载、不替换文件），插件也会在每日首次运行与每隔 12 小时自动检查一次。
 - **首次使用**：还没有凭据时，天气小窗只显示「设置」与「导入设置」两个入口——可以像新装一样逐项填写，也可以直接导入之前导出的加密设置文件。
 - **定位友好**：默认位置可留空——按**用户指定 > IPv6 公网 IP > 浏览器 GPS > IPv4 公网 IP** 依次解析；定位结果与手动位置相差超过 15 公里时给出对比卡片供一键切换。公网 IP 只用于向免费 GeoIP 服务查询地点，不写入缓存、不下发到界面、不进入日志。
 - **国际化**：界面与 Host 提示语全部在 `locale/*.json`，改文案不用动代码；下拉里的四个选项写明为「跟随系统 / 简体中文 / 繁體中文 / English」。简体文案文件是 `locale/zh-cn.json`（语言码仍是 `zh`，与和风接口的 `lang` 取值一致，文件名只是与 `zh-tw.json` 对称）。中文按字形分流：宿主 locale 是 `zh-TW` / `zh-HK` / `zh-Hant*` 时用繁体，其余中文用简体；`lang` 同时决定和风接口返回的数据语言。
 - **性能与配额友好**：按接口分级缓存（实况 5 分钟 / 预报 30–60 分钟 / 天文 6 小时 / 地理与历史 24 小时，受 `cacheMinutes` 上限约束），同键并发请求共享单次网络调用，避免重复计费。
 
-## 目录结构
-
-```
-dsh-qweather/                 # 本目录即插件包（@LemonSSH/dsh-qweather）
-├── index.js          # Host 半边精简入口（编排层：设置加载、迁移、工具与路由注册）
-├── resources/
-│   ├── index-part/   # Host 半边模块（Node ESM，index.js 直接 import）
-│   │   ├── constants.js   # 接口路径 / action / 缓存时长 / 默认值 / 中文映射表
-│   │   ├── errors.js      # QWeatherError
-│   │   ├── settings.js    # 设置归一化与必填校验
-│   │   ├── auth.js        # JWT (EdDSA/Ed25519) 签名
-│   │   ├── request.js     # HTTP 调用、错误映射、按接口缓存
-│   │   ├── format.js      # 数值 / 时间 / 文本格式化
-│   │   ├── location.js    # 城市检索、坐标纠错、GeoIP 兜底、模糊匹配提示
-│   │   ├── fetch.js       # 实况 / 逐时 / 每日 / 预警 / 空气质量取数
-│   │   ├── reports.js     # 11 个 action 的文字报告与 runReport
-│   │   ├── summary.js     # UI 摘要（天气卡片数据源）
-│   │   ├── bot.js         # bot 结构化汇总（/qweather/bot 与 summary action）
-│   │   ├── store.js       # 独立设置文件：读出 / 回写的唯一收口，正文受保护（方式内部维护）
-│   │   ├── transfer.js    # 设置导入 / 导出：加密文件对、校验、写回与热更新
-│   │   ├── texts.js       # Host 上屏提示语的文案表（读 locale/*.json 的 msg / codes 段）
-│   │   ├── routes.js      # /qweather/* 同源路由与设置读写
-│   │   ├── tool.js        # qweather 工具定义
-│   │   ├── update.js      # 在线升级检查（读取 version.json，GitHub 地址转 raw、只读、缓存、可配源）
-│   │   └── direct-fetch.js # GeoIP 直连（node http/https，不读 HTTP_PROXY/HTTPS_PROXY）
-│   └── client-ui/    # Web UI 半边：运行时 chunk 拆分
-│       ├── client-ui.js        # 精简入口（编排层，./client 导出）
-│       ├── client.meta.js      # 版本 / URL / 兜底文案
-│       ├── client.styles.js    # 全部 CSS
-│       ├── client.runtime.js   # 共享状态、数据刷新、定位、语言文案
-│       ├── client.format.js    # 数值 / 温度 / 距离格式化
-│       ├── client.transfer.js  # 设置导入 / 导出的文件选择与下载
-│       ├── client.icons.js     # SVG 天气图标与预警视觉
-│       ├── client.chrome.js    # 浮窗骨架（Esc / 拖拽 / 缩放记忆）
-│       ├── client.chip.js      # 天气胶囊
-│       ├── client.weather.js   # 天气小窗
-│       └── client.settings.js  # 设置窗（五个选项卡）
-├── test/
-│   ├── smoke.mjs             # Host 半边离线冒烟测试
-│   └── client-harness.mjs    # 客户端装配冒烟测试（Node 模拟模块加载器）
-├── package.json      # 插件清单与 dsh bundle/client 声明
-├── dsh-qweather.patch.yml  # DSH bundle 补丁（注册 dsh-qweather 行与默认配置）
-├── LICENSE           # MIT 许可证全文
-├── locale/
-│   ├── zh-cn.json    # 简体中文（源）：meta 插件描述 / ui 界面 / msg Host 提示语 / codes 接口错误码
-│   ├── zh-tw.json    # 繁体中文，与 zh-cn 逐键同步；只做字形转换（設置 / 預報 / 緩存），术语与简体保持一致
-│   └── en.json       # 英文，同样逐键同步；四段由 test/smoke.mjs 校验键、类型与 {占位符} 一致
-├── release/
-│   └── latest/
-│       └── version.json  # 升级检查用的版本文件（发布时更新 version / releaseUrl / notes）
-├── icon.svg
-├── update.md         # 更新记录（从 README 迁出的完整历史）
-└── README.md         # 本文件
-```
-
-### Host 端模块拆分
+## Host 端模块拆分
 
 Host 半边运行在 DSH 的 Node 进程里，`index.js` 直接 `import` 同包内的 ESM 模块（相对路径），
 没有客户端那种“单脚本投放”限制。入口只做编排：读取独立设置文件（受保护内容与早期无保护内容都认）、
@@ -92,7 +37,7 @@ Host 半边运行在 DSH 的 Node 进程里，`index.js` 直接 `import` 同包�
 `node test/smoke.mjs` 验证 Host 全表面 → **重启 DSH 生效**（Host 模块已经被 require 进进程，
 改文件不会热替换；能热更新的是设置内容，不是代码）。
 
-### client 端模块拆分（DSH 包内 chunk 协议）
+## client 端模块拆分（DSH 包内 chunk 协议）
 
 Web UI 不再是一个大文件：入口 `resources/client-ui/client-ui.js` 只做编排，功能住在同目录的
 `client.<name>.js` 分片里，**由 DSH 客户端模块加载器按需投放**——浏览器在挂载时才发出
@@ -136,6 +81,15 @@ Web UI 不再是一个大文件：入口 `resources/client-ui/client-ui.js` 只�
 | `lang` | | `auto` | 界面与数据语言：`auto`（跟随系统）/ `zh`（简体中文，`locale/zh-cn.json`）/ `zh-tw`（繁體中文）/ `en`；宿主 locale 的 `zh-TW`、`zh-HK`、`zh-Hant*` 会归一到 `zh-tw`（bundle 补丁默认 `zh`） |
 | `tempUnit` | | `c` | 胶囊与天气窗口的温度显示单位：`c` 摄氏度 / `f` 华氏度（数据始终以摄氏度获取，显示层换算） |
 | `iconStyle` | | `line` | 天气图标画法：`line` 线性描边 / `filled` 实心填充 / `duotone` 双色 / `mono` 单色（胶囊与天气窗口共用；在「设置 → 显示」里切换） |
+| `chipIcon` | | `true` | 胶囊是否显示天气图标 |
+| `chipPlace` | | `true` | 胶囊是否显示地区名称 |
+| `chipTemp` | | `true` | 胶囊是否显示温度 |
+| `chipTempMode` | | `today` | 胶囊温度显示模式：`today` 今日气温范围（无预报时回退实时温度），`now` 当前实时温度 |
+| `chipHumidity` | | `true` | 胶囊是否显示湿度 |
+| `chipAqi` | | `true` | 胶囊是否显示 AQI（带等级配色圆点） |
+| `chipAlert` | | `true` | 胶囊是否显示预警警示三角（按最高等级着色） |
+| `chipMaxWidth` | | `0` | 胶囊最大宽度（px）：`0` 不限宽，可选 120/180/240/320/480，超出时地名省略 |
+| `chipFontSize` | | `12` | 胶囊文字字号（px）：10/11/12/14/16/18/20/24，图标随之等比缩放 |
 | `cacheMinutes` | | `10` | 缓存上限（分钟），各接口按建议值取更小者 |
 | `refreshMinutes` | | `15` | 界面自动刷新间隔，仅接受 10/15/20/30/60，越界就近取 |
 | `hourlyHours` | | `24` | 小窗逐小时条数：8 / 12 / 24 |
@@ -147,6 +101,19 @@ Web UI 不再是一个大文件：入口 `resources/client-ui/client-ui.js` 只�
 缺任意必填项时插件只会显示「未配置」，**不会发出任何请求**。
 
 更新检查只发一个只读请求：读不到文件、文件里没有版本号，或版本号与本地一致，都按「已是最新版本」处理；结果缓存 6 小时，自动检查由浏览器本地时间戳节流（每日首次运行 + 每 12 小时）。
+
+### 胶囊自定义（设置 → 胶囊）
+
+「设置」窗的「胶囊」页可以逐项定制输入框下方的天气胶囊：
+
+- **内容开关**：天气图标、地区名称、温度、湿度、AQI、预警提示六项各自可开可关，默认全部开启；关掉某项后胶囊不再渲染它，无障碍标签也只念实际显示的项；
+- **温度显示模式**：温度项可选「今日天气」（今日最低~最高温范围，无预报时回退实时温度，默认）或「实时天气」（当前实时温度）；
+- **最大宽度**：可选不限宽或 120/180/240/320/480 px，超出时地名自动省略（默认不限宽）；
+- **字体大小**：10–24 px 可选，图标随之等比缩放（默认 12 px）。
+
+这些设置与其余设置一样写进独立设置文件、立即热生效；它们进入摘要缓存键，切换后无需手工清缓存。未就绪状态（加载中 / 未配置 / 定位中）始终显示状态文案，不受「地区名称」开关影响。
+
+天气小窗的「预警」区默认只显示每条预警的标题与等级色，事件 / 级别 / 来源 / 生效时间 / 描述 / 防御指南等长文本折叠在「详情」里，多条预警时不再刷屏；点开「详情」即可查看完整内容。
 
 ### 设置存储（dsh-qweather-userprofile.yml）
 
@@ -239,7 +206,7 @@ node test/smoke.mjs
 
 ## 版本与发布约定
 
-版本号四处同源：`package.json` 的 `version`（`0.0.23+261221` 显示为 `0.0.23.261221`）、`client.meta.js` 的 `PLUGIN_VERSION`、入口 `client-ui.js` 的 `CHUNKS_REV`、Host `resources/index-part/constants.js` 的 `PLUGIN_VERSION`，一致性由 `test/client-harness.mjs` 校验；顶部徽章 `badge/version-<显示版本>` 也随版本一起改。在线升级比较只看前三段语义版本，`+构建号` 与显示用的第四段不参与比较，因此 `0.0.23+261221` 与 `0.0.23.261221` 视为同一版。
+版本号四处同源：`package.json` 的 `version`（`0.0.25+261221` 显示为 `0.0.25.261221`）、`client.meta.js` 的 `PLUGIN_VERSION`、入口 `client-ui.js` 的 `CHUNKS_REV`、Host `resources/index-part/constants.js` 的 `PLUGIN_VERSION`，一致性由 `test/client-harness.mjs` 校验；顶部徽章 `badge/version-<显示版本>` 也随版本一起改。在线升级比较只看前三段语义版本，`+构建号` 与显示用的第四段不参与比较，因此 `0.0.25+261221` 与 `0.0.25.261221` 视为同一版。
 
 - 版本号**只在发版时由维护者手动修改**；日常改动（界面调整、归因位置、文案与样式增删）不自动 bump，改完直接跑 `node test/smoke.mjs` 与 `node test/client-harness.mjs`；
 - 只希望浏览器重新拉取 `client.*.js` 分片时，touch 入口 `client-ui.js` 的 mtime 即可——分块 URL 的 revision 跟随入口文件的 mtime/大小，无须为缓存问题动版本号；

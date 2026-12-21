@@ -8,6 +8,9 @@ import {
   HOURLY_CHOICES,
   DAILY_CHOICES,
   ICON_STYLE_CHOICES,
+  CHIP_MAX_WIDTH_CHOICES,
+  CHIP_FONT_SIZE_CHOICES,
+  CHIP_TEMP_MODE_CHOICES,
   normalizeLocaleCode,
 } from './constants.js'
 import { msg } from './texts.js'
@@ -41,10 +44,24 @@ export function normalizeRefreshMinutes(value) {
   return normalizeChoice(value, REFRESH_CHOICES, DEFAULTS.refreshMinutes)
 }
 
+/** 胶囊最大宽度专用：0 表示不限宽，是合法选项，不能走 normalizeChoice（它会把 0 当非法）。 */
+export function normalizeChipMaxWidth(value) {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed) || parsed < 0) return DEFAULTS.chipMaxWidth
+  const int = Math.floor(parsed)
+  return CHIP_MAX_WIDTH_CHOICES.includes(int) ? int : CHIP_MAX_WIDTH_CHOICES.reduce((best, option) => (Math.abs(option - int) < Math.abs(best - int) ? option : best), DEFAULTS.chipMaxWidth)
+}
+
 /** 天气图标画法：认不出的值回到默认线条画法。 */
 export function normalizeIconStyle(value) {
   const style = String(value ?? '').trim().toLowerCase()
   return ICON_STYLE_CHOICES.includes(style) ? style : DEFAULTS.iconStyle
+}
+
+/** 胶囊温度显示模式：today=今日气温范围，now=实时气温；认不出的值回到默认。 */
+export function normalizeChipTempMode(value) {
+  const mode = String(value ?? '').trim().toLowerCase()
+  return CHIP_TEMP_MODE_CHOICES.includes(mode) ? mode : DEFAULTS.chipTempMode
 }
 
 export function asText(value, fallback = '') {
@@ -88,6 +105,16 @@ export function readSettings(config) {
     hourlyHours: normalizeChoice(raw.hourlyHours, HOURLY_CHOICES, 24),
     dailyDays: normalizeChoice(raw.dailyDays, DAILY_CHOICES, 3),
     autoLocate: raw.autoLocate !== false,
+    // 胶囊自定义：布尔项默认开启，宽度 0 表示不限，字号限制在 10–24。
+    chipIcon: raw.chipIcon !== false,
+    chipPlace: raw.chipPlace !== false,
+    chipTemp: raw.chipTemp !== false,
+    chipTempMode: normalizeChipTempMode(raw.chipTempMode),
+    chipHumidity: raw.chipHumidity !== false,
+    chipAqi: raw.chipAqi !== false,
+    chipAlert: raw.chipAlert !== false,
+    chipMaxWidth: normalizeChipMaxWidth(raw.chipMaxWidth),
+    chipFontSize: normalizeChoice(raw.chipFontSize, CHIP_FONT_SIZE_CHOICES, DEFAULTS.chipFontSize),
     tokenTtlSeconds: asPositiveInt(raw.tokenTtlSeconds, DEFAULTS.tokenTtlSeconds, 86_400),
     timeoutMs: asPositiveInt(raw.timeoutMs, DEFAULTS.timeoutMs, 60_000),
     // 升级入口：随独立设置文件保存，不给界面改，由部署方在文件里配置。

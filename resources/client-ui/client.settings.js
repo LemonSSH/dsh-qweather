@@ -1,7 +1,8 @@
 /**
  * dsh-qweather Web UI 模块：设置窗（shell.overlay，独立于天气小窗）。
- * 五个选项卡：显示 / 位置 / 凭据 / 维护 / 关于。保存写回 Host 的独立设置文件，
+ * 六个选项卡：显示 / 胶囊 / 位置 / 凭据 / 维护 / 关于。保存写回 Host 的独立设置文件，
  * 界面不回读私钥；维护页显示保护状态，并可打开配置目录、导入 / 导出设置、清缓存与二次确认重置。
+ * 「胶囊」页可逐项开关胶囊上的图标 / 地区 / 温度 / 湿度 / AQI / 预警，并调整最大宽度与字号。
  */
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
@@ -32,6 +33,15 @@ window.__ModuleLoader__.load({
         lang: 'zh',
         tempUnit: 'c',
         iconStyle: 'line',
+        chipIcon: true,
+        chipPlace: true,
+        chipTemp: true,
+        chipTempMode: 'today',
+        chipHumidity: true,
+        chipAqi: true,
+        chipAlert: true,
+        chipMaxWidth: 0,
+        chipFontSize: 12,
         range: '',
       }
 
@@ -51,6 +61,9 @@ window.__ModuleLoader__.load({
         const [choices, setChoices] = React.useState(REFRESH_FALLBACK)
         const [hourlyChoices, setHourlyChoices] = React.useState([8, 12, 24])
         const [dailyChoices, setDailyChoices] = React.useState([3, 7])
+        const [chipMaxWidthChoices, setChipMaxWidthChoices] = React.useState([0, 120, 180, 240, 320, 480])
+        const [chipFontSizeChoices, setChipFontSizeChoices] = React.useState([10, 11, 12, 14, 16, 18, 20, 24])
+        const [chipTempModeChoices, setChipTempModeChoices] = React.useState(['today', 'now'])
         const [status, setStatus] = React.useState('')
         const [saving, setSaving] = React.useState(false)
         const [hasKey, setHasKey] = React.useState(false)
@@ -75,6 +88,9 @@ window.__ModuleLoader__.load({
             if (Array.isArray(payload.refreshChoices) && payload.refreshChoices.length) setChoices(payload.refreshChoices)
             if (Array.isArray(payload.hourlyChoices) && payload.hourlyChoices.length) setHourlyChoices(payload.hourlyChoices)
             if (Array.isArray(payload.dailyChoices) && payload.dailyChoices.length) setDailyChoices(payload.dailyChoices)
+            if (Array.isArray(payload.chipMaxWidthChoices) && payload.chipMaxWidthChoices.length) setChipMaxWidthChoices(payload.chipMaxWidthChoices)
+            if (Array.isArray(payload.chipFontSizeChoices) && payload.chipFontSizeChoices.length) setChipFontSizeChoices(payload.chipFontSizeChoices)
+            if (Array.isArray(payload.chipTempModeChoices) && payload.chipTempModeChoices.length) setChipTempModeChoices(payload.chipTempModeChoices)
           } catch {
             setFields({ ...EMPTY_FIELDS })
           }
@@ -300,6 +316,32 @@ window.__ModuleLoader__.load({
             hint ? h('span', null, hint) : null,
           )
 
+        /** 布尔开关行：左标签(+说明)，右侧 qw-switch；缺省按 true 处理。 */
+        const toggleField = (name, label, hint) =>
+          h(
+            'div',
+            { className: 'qw-row-between', key: name },
+            h(
+              'div',
+              { style: { display: 'flex', flexDirection: 'column', gap: '1px' } },
+              h('span', { style: { fontSize: '12px' } }, label),
+              hint ? h('span', { className: 'qw-note' }, hint) : null,
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'qw-switch',
+                role: 'switch',
+                'aria-checked': fields?.[name] !== false,
+                'aria-label': label,
+                'data-on': fields?.[name] !== false ? 'true' : 'false',
+                onClick: () => setFields((current) => ({ ...(current ?? {}), [name]: current?.[name] === false })),
+              },
+              h('i'),
+            ),
+          )
+
         /** 凭据页隐藏的密钥文件输入：私钥 / 公钥只差 ref 与 onChange。 */
         const keyFileInput = (ref, onChange) =>
           h('input', {
@@ -426,6 +468,7 @@ window.__ModuleLoader__.load({
               'div',
               { className: 'qw-tabs qw-tabs--vertical', role: 'tablist' },
               tab('display', T.tabDisplay),
+              tab('chip', T.tabChip),
               tab('location', T.tabLocation),
               tab('credentials', T.tabCredentials),
               tab('maintenance', T.tabMaintenance),
@@ -537,6 +580,41 @@ window.__ModuleLoader__.load({
                       T.refreshHint,
                       choices.map((minutes) => ({ value: minutes, label: `${minutes} ${T.minutes}` })),
                       15,
+                    ),
+                  )
+                : null,
+
+              fields && state.tab === 'chip'
+                ? h(
+                    'div',
+                    { className: 'qw-form' },
+                    h('div', { className: 'qw-note' }, T.chipHint),
+                    toggleField('chipIcon', T.chipIcon, T.chipIconHint),
+                    toggleField('chipPlace', T.chipPlace, T.chipPlaceHint),
+                    toggleField('chipTemp', T.chipTemp, T.chipTempHint),
+                    selectField(
+                      'chipTempMode',
+                      T.chipTempMode,
+                      T.chipTempModeHint,
+                      chipTempModeChoices.map((mode) => ({ value: mode, label: mode === 'now' ? T.chipTempNow : T.chipTempToday })),
+                      'today',
+                    ),
+                    toggleField('chipHumidity', T.chipHumidity, T.chipHumidityHint),
+                    toggleField('chipAqi', T.chipAqi, T.chipAqiHint),
+                    toggleField('chipAlert', T.chipAlert, T.chipAlertHint),
+                    selectField(
+                      'chipMaxWidth',
+                      T.chipMaxWidth,
+                      T.chipMaxWidthHint,
+                      chipMaxWidthChoices.map((width) => ({ value: width, label: width === 0 ? T.chipWidthAuto : `${width} px` })),
+                      0,
+                    ),
+                    selectField(
+                      'chipFontSize',
+                      T.chipFontSize,
+                      T.chipFontSizeHint,
+                      chipFontSizeChoices.map((size) => ({ value: size, label: `${size} px` })),
+                      12,
                     ),
                   )
                 : null,

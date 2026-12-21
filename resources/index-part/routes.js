@@ -7,13 +7,15 @@ import { spawn } from 'node:child_process'
 import { dirname } from 'node:path'
 import { readFile, stat } from 'node:fs/promises'
 import { QWeatherError } from './errors.js'
-import { DEFAULTS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, ICON_STYLE_CHOICES, localeFileOf } from './constants.js'
+import { DEFAULTS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, ICON_STYLE_CHOICES, CHIP_MAX_WIDTH_CHOICES, CHIP_FONT_SIZE_CHOICES, CHIP_TEMP_MODE_CHOICES, localeFileOf } from './constants.js'
 import {
   readSettings,
   normalizeHost,
   normalizeRefreshMinutes,
   normalizeChoice,
   normalizeIconStyle,
+  normalizeChipMaxWidth,
+  normalizeChipTempMode,
   missingSettings,
 } from './settings.js'
 import { loadPrivateKey, clearAuth, invalidKeyMessage } from './auth.js'
@@ -47,6 +49,15 @@ const EDITABLE_FIELDS = [
   'autoLocate',
   'hourlyHours',
   'dailyDays',
+  'chipIcon',
+  'chipPlace',
+  'chipTemp',
+  'chipTempMode',
+  'chipHumidity',
+  'chipAqi',
+  'chipAlert',
+  'chipMaxWidth',
+  'chipFontSize',
 ]
 
 /** 每个可编辑字段的归一化：返回 undefined 表示该值不写入。 */
@@ -62,6 +73,15 @@ const FIELD_NORMALIZERS = {
   tempUnit: (value) => (value === 'f' ? 'f' : DEFAULTS.tempUnit),
   iconStyle: (value) => normalizeIconStyle(value),
   apiHost: (value) => (typeof value === 'string' ? normalizeHost(value) : undefined),
+  chipIcon: (value) => value !== false,
+  chipPlace: (value) => value !== false,
+  chipTemp: (value) => value !== false,
+  chipTempMode: (value) => normalizeChipTempMode(value),
+  chipHumidity: (value) => value !== false,
+  chipAqi: (value) => value !== false,
+  chipAlert: (value) => value !== false,
+  chipMaxWidth: (value) => normalizeChipMaxWidth(value),
+  chipFontSize: (value) => normalizeChoice(value, CHIP_FONT_SIZE_CHOICES, DEFAULTS.chipFontSize),
 }
 
 function sendJson(response, status, value) {
@@ -134,12 +154,24 @@ function publicSettings(settings) {
       autoLocate: settings.autoLocate,
       hourlyHours: settings.hourlyHours,
       dailyDays: settings.dailyDays,
+      chipIcon: settings.chipIcon,
+      chipPlace: settings.chipPlace,
+      chipTemp: settings.chipTemp,
+      chipTempMode: settings.chipTempMode,
+      chipHumidity: settings.chipHumidity,
+      chipAqi: settings.chipAqi,
+      chipAlert: settings.chipAlert,
+      chipMaxWidth: settings.chipMaxWidth,
+      chipFontSize: settings.chipFontSize,
     },
     refreshChoices: REFRESH_CHOICES,
     hourlyChoices: HOURLY_CHOICES,
     dailyChoices: DAILY_CHOICES,
     tempUnitChoices: ['c', 'f'],
     iconStyleChoices: ICON_STYLE_CHOICES,
+    chipMaxWidthChoices: CHIP_MAX_WIDTH_CHOICES,
+    chipFontSizeChoices: CHIP_FONT_SIZE_CHOICES,
+    chipTempModeChoices: CHIP_TEMP_MODE_CHOICES,
     hasPrivateKey: Boolean(settings.privateKey),
     hasPublicKey: Boolean(settings.publicKey),
   }
@@ -327,7 +359,7 @@ export function routeHandler(settings, state, store) {
         const lon = numberParam(url, 'lon')
         // 坐标无效的请求（abc、NaN）不带 override，免得用垃圾值污染缓存键。
         const override = Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null
-        const key = `summary:${settings.location}:${settings.hourlyHours}:${settings.dailyDays}:${settings.tempUnit}:${settings.iconStyle}:${override ? `${override.lat},${override.lon}` : ''}`
+        const key = `summary:${settings.location}:${settings.hourlyHours}:${settings.dailyDays}:${settings.tempUnit}:${settings.iconStyle}:${settings.chipIcon}:${settings.chipPlace}:${settings.chipTemp}:${settings.chipTempMode}:${settings.chipHumidity}:${settings.chipAqi}:${settings.chipAlert}:${settings.chipMaxWidth}:${settings.chipFontSize}:${override ? `${override.lat},${override.lon}` : ''}`
         // 手动刷新（force=1）只丢弃摘要层缓存，让 updatedAt 重新生成；
         // 各接口自己的缓存仍按 cacheMinutes 生效，不会因点一次按钮就全量打接口。
         if (url.searchParams.get('force') === '1') state.cache.delete(key)

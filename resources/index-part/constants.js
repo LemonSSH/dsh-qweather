@@ -67,6 +67,16 @@ export const DEFAULTS = {
   hourlyHours: 24,
   dailyDays: 3,
   autoLocate: true,
+  // 胶囊自定义：默认展示天气图标、地区、温度、湿度、AQI 与预警，宽度不设上限。
+  chipIcon: true,
+  chipPlace: true,
+  chipTemp: true,
+  chipTempMode: 'today',
+  chipHumidity: true,
+  chipAqi: true,
+  chipAlert: true,
+  chipMaxWidth: 0,
+  chipFontSize: 12,
   tokenTtlSeconds: 900,
   timeoutMs: 12_000,
 }
@@ -75,7 +85,7 @@ export const DEFAULTS = {
 export const USER_AGENT = 'dsh-qweather/1.0'
 
 /** 与 package.json、client.meta.js、client-ui.js 的 CHUNKS_REV 保持一致。 */
-export const PLUGIN_VERSION = '0.0.23.261221'
+export const PLUGIN_VERSION = '0.0.25.261221'
 
 /**
  * 在线升级检查入口：仓库内的 version.json，不含个人信息。
@@ -126,6 +136,12 @@ export const REFRESH_CHOICES = [10, 15, 20, 30, 60]
 /** 界面可以选择的逐小时条数与每日天数。 */
 export const HOURLY_CHOICES = [8, 12, 24]
 export const DAILY_CHOICES = [3, 7]
+
+/** 胶囊自定义：可选最大宽度（px，0=不限）与字号（px）。 */
+export const CHIP_MAX_WIDTH_CHOICES = [0, 120, 180, 240, 320, 480]
+export const CHIP_FONT_SIZE_CHOICES = [10, 11, 12, 14, 16, 18, 20, 24]
+/** 胶囊温度显示：today=今日温度范围（默认），now=当前实时温度。 */
+export const CHIP_TEMP_MODE_CHOICES = ['today', 'now']
 
 export const OUTPUT_SCHEMA = {
   type: 'object',

@@ -100,6 +100,16 @@ export async function buildSummary(state, settings, override = null, options = {
     autoLocate: settings.autoLocate,
     hourlyHours: settings.hourlyHours,
     dailyDays: settings.dailyDays,
+    // 胶囊自定义：客户端据此决定显示哪些项、宽度与字号。
+    chipIcon: settings.chipIcon,
+    chipPlace: settings.chipPlace,
+    chipTemp: settings.chipTemp,
+    chipTempMode: settings.chipTempMode,
+    chipHumidity: settings.chipHumidity,
+    chipAqi: settings.chipAqi,
+    chipAlert: settings.chipAlert,
+    chipMaxWidth: settings.chipMaxWidth,
+    chipFontSize: settings.chipFontSize,
     hasLocation: Boolean(requestedLocation || settings.location),
     mismatchKm: LOCATION_MISMATCH_KM,
     current: current

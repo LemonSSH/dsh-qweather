@@ -2,6 +2,7 @@
  * dsh-qweather Web UI 模块：收起态胶囊（composer dock）。
  * 图标、地区、今日温度范围、湿度、AQI；有预警时加最高等级着色的警示三角。
  * 它同时是数据生命周期的宿主：定时刷新与首次定位都从这里启动。
+ * 展示哪些项、最大宽度与字号由「设置 → 胶囊」下发，默认全部开启。
  */
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
@@ -31,6 +32,24 @@ window.__ModuleLoader__.load({
         const deg = (value) => degree(toDisplayTemp(value, unit), unit)
         const minutes = Math.max(Number(data?.refreshMinutes) || 15, 1)
 
+        // 胶囊自定义配置：跟随摘要载荷热更新，缺省值与 Host 默认保持一致。
+        const cfg = {
+          icon: data?.chipIcon !== false,
+          place: data?.chipPlace !== false,
+          temp: data?.chipTemp !== false,
+          tempMode: data?.chipTempMode === 'now' ? 'now' : 'today',
+          humidity: data?.chipHumidity !== false,
+          aqi: data?.chipAqi !== false,
+          alert: data?.chipAlert !== false,
+          maxWidth: Number(data?.chipMaxWidth) || 0,
+          fontSize: Number(data?.chipFontSize) || 12,
+        }
+        const chipStyle = {
+          fontSize: `${cfg.fontSize}px`,
+          lineHeight: `${cfg.fontSize + 6}px`,
+          ...(cfg.maxWidth > 0 ? { maxWidth: `min(100%, ${cfg.maxWidth}px)` } : {}),
+        }
+
         React.useEffect(() => {
           refresh().then(() => {
             if (store.data?.autoLocate !== false && store.detected.status === 'idle') detectLocation()
@@ -48,17 +67,27 @@ window.__ModuleLoader__.load({
 
         const ready = data?.ok === true
         const place = data?.place?.name ?? ''
+        // 温度显示模式：today=今日气温范围（无预报时回退实时温度），now=当前实时温度。
         const range =
-          today && Number.isFinite(Number(today.min)) && Number.isFinite(Number(today.max))
-            ? degRange(today.min, today.max, unit)
-            : current
+          cfg.tempMode === 'now'
+            ? current
               ? deg(current.temperature)
               : ''
+            : today && Number.isFinite(Number(today.min)) && Number.isFinite(Number(today.max))
+              ? degRange(today.min, today.max, unit)
+              : current
+                ? deg(current.temperature)
+                : ''
 
+        // 无障碍标签随「胶囊」页的开关变化：只念真正显示出来的项。
         const label = (() => {
           if (ready && current) {
-            const aqi = air?.aqi ? ` · AQI ${air.aqi}` : ''
-            return `${place} ${range} ${T.humidity}${percentOf(current.humidity)}${aqi}`
+            const parts = []
+            if (cfg.place && place) parts.push(place)
+            if (cfg.temp && range) parts.push(range)
+            if (cfg.humidity) parts.push(`${T.humidity}${percentOf(current.humidity)}`)
+            if (cfg.aqi && air?.aqi) parts.push(`AQI ${air.aqi}`)
+            return parts.join(' · ') || place || T.title
           }
           if (state.pending && !data) return T.loading
           if (data?.needsLocation) return data.autoLocate === false ? T.locateOff : T.locateWorking
@@ -75,6 +104,7 @@ window.__ModuleLoader__.load({
             {
               type: 'button',
               className: 'qw-chip',
+              style: chipStyle,
               'data-open': state.weatherOpen ? 'true' : undefined,
               'data-tone': ready ? undefined : 'warn',
               'data-qw-anchor': 'chip',
@@ -84,11 +114,18 @@ window.__ModuleLoader__.load({
               title: label,
               onClick: () => setWeatherOpen(!state.weatherOpen),
             },
-            h('span', { className: 'qw-glyph' }, WeatherGlyph({ code: ready ? (current?.code ?? today?.code) : undefined, size: 15 })),
-            h('span', { className: 'qw-place' }, ready ? place : label),
-            ready && range ? h('span', { className: 'qw-temp' }, range) : null,
-            ready && current ? h('span', { className: 'qw-humid' }, `${T.humidity}${percentOf(current.humidity)}`) : null,
-            ready && air && air.aqi != null && air.aqi !== ''
+            cfg.icon
+              ? h('span', { className: 'qw-glyph' }, WeatherGlyph({ code: ready ? (current?.code ?? today?.code) : undefined, size: Math.round(cfg.fontSize * 15 / 12) }))
+              : null,
+            // 未就绪时始终显示状态文案（加载中 / 未配置），不受「地区」开关影响。
+            ready
+              ? cfg.place && place
+                ? h('span', { className: 'qw-place' }, place)
+                : null
+              : h('span', { className: 'qw-place' }, label),
+            ready && cfg.temp && range ? h('span', { className: 'qw-temp' }, range) : null,
+            ready && cfg.humidity && current ? h('span', { className: 'qw-humid' }, `${T.humidity}${percentOf(current.humidity)}`) : null,
+            ready && cfg.aqi && air && air.aqi != null && air.aqi !== ''
               ? h(
                   'span',
                   { className: 'qw-air', title: [air.name, air.category].filter(Boolean).join(' · ') || undefined },
@@ -96,7 +133,7 @@ window.__ModuleLoader__.load({
                   `AQI ${air.aqi}`,
                 )
               : null,
-            top ? h(AlertTriangle, { key: 'alert', style: top, label: top.alert?.headline ?? T.alerts }) : null,
+            ready && cfg.alert && top ? h(AlertTriangle, { key: 'alert', style: top, label: top.alert?.headline ?? T.alerts }) : null,
           ),
         )
       }
