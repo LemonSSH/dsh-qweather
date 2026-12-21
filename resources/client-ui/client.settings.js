@@ -33,6 +33,8 @@ window.__ModuleLoader__.load({
         lang: 'zh',
         tempUnit: 'c',
         iconStyle: 'line',
+        ipProvider: 'auto',
+        dayNightDetail: false,
         chipIcon: true,
         chipPlace: true,
         chipTemp: true,
@@ -64,6 +66,7 @@ window.__ModuleLoader__.load({
         const [chipMaxWidthChoices, setChipMaxWidthChoices] = React.useState([0, 120, 180, 240, 320, 480])
         const [chipFontSizeChoices, setChipFontSizeChoices] = React.useState([10, 11, 12, 14, 16, 18, 20, 24])
         const [chipTempModeChoices, setChipTempModeChoices] = React.useState(['today', 'now'])
+        const [ipProviderChoices, setIpProviderChoices] = React.useState(['auto', 'ipinfo', 'ipapi', 'ipapi-co', 'myip'])
         const [status, setStatus] = React.useState('')
         const [saving, setSaving] = React.useState(false)
         const [hasKey, setHasKey] = React.useState(false)
@@ -91,6 +94,7 @@ window.__ModuleLoader__.load({
             if (Array.isArray(payload.chipMaxWidthChoices) && payload.chipMaxWidthChoices.length) setChipMaxWidthChoices(payload.chipMaxWidthChoices)
             if (Array.isArray(payload.chipFontSizeChoices) && payload.chipFontSizeChoices.length) setChipFontSizeChoices(payload.chipFontSizeChoices)
             if (Array.isArray(payload.chipTempModeChoices) && payload.chipTempModeChoices.length) setChipTempModeChoices(payload.chipTempModeChoices)
+            if (Array.isArray(payload.ipProviderChoices) && payload.ipProviderChoices.length) setIpProviderChoices(payload.ipProviderChoices)
           } catch {
             setFields({ ...EMPTY_FIELDS })
           }
@@ -316,9 +320,10 @@ window.__ModuleLoader__.load({
             hint ? h('span', null, hint) : null,
           )
 
-        /** 布尔开关行：左标签(+说明)，右侧 qw-switch；缺省按 true 处理。 */
-        const toggleField = (name, label, hint) =>
-          h(
+        /** 布尔开关行：左标签(+说明)，右侧 qw-switch；defaultOn 决定字段缺失时的状态。 */
+        const toggleField = (name, label, hint, defaultOn = true) => {
+          const isOn = (current) => (current?.[name] === undefined ? defaultOn : current[name] !== false)
+          return h(
             'div',
             { className: 'qw-row-between', key: name },
             h(
@@ -333,14 +338,15 @@ window.__ModuleLoader__.load({
                 type: 'button',
                 className: 'qw-switch',
                 role: 'switch',
-                'aria-checked': fields?.[name] !== false,
+                'aria-checked': isOn(fields),
                 'aria-label': label,
-                'data-on': fields?.[name] !== false ? 'true' : 'false',
-                onClick: () => setFields((current) => ({ ...(current ?? {}), [name]: current?.[name] === false })),
+                'data-on': isOn(fields) ? 'true' : 'false',
+                onClick: () => setFields((current) => ({ ...(current ?? {}), [name]: !isOn(current) })),
               },
               h('i'),
             ),
           )
+        }
 
         /** 凭据页隐藏的密钥文件输入：私钥 / 公钥只差 ref 与 onChange。 */
         const keyFileInput = (ref, onChange) =>
@@ -574,6 +580,7 @@ window.__ModuleLoader__.load({
                       dailyChoices.map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
                       3,
                     ),
+                    toggleField('dayNightDetail', T.dayNightDetail, T.dayNightDetailHint, false),
                     selectField(
                       'refreshMinutes',
                       T.refreshInterval,
@@ -648,8 +655,18 @@ window.__ModuleLoader__.load({
                             if (next) detectLocation()
                           },
                         },
-                        h('i'),
+                      h('i'),
                       ),
+                    ),
+                    selectField(
+                      'ipProvider',
+                      T.ipProvider,
+                      T.ipProviderHint,
+                      ipProviderChoices.map((provider) => ({
+                        value: provider,
+                        label: provider === 'auto' ? T.ipProviderAuto : provider === 'myip' ? 'MyIP.la' : provider === 'ipapi-co' ? 'ipapi.co' : provider === 'ipapi' ? 'ip-api.com' : 'ipinfo.io',
+                      })),
+                      'auto',
                     ),
                     h(
                       'div',

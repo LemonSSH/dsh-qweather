@@ -72,6 +72,9 @@ window.__ModuleLoader__.load({
 .qw-day-main{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
 .qw-day-main b{margin-left:auto;font-weight:600;font-size:12.5px;font-variant-numeric:tabular-nums}
 .qw-day-sub{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.qw-day-night{display:flex;flex-direction:column;gap:2px;margin-top:3px;padding:4px 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-2)}
+.qw-day-night-row{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:10.5px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.qw-day-night-row b{font-weight:600;color:var(--dsw-alias-label-primary)}
 .qw-alert{display:flex;flex-direction:column;gap:2px;padding:7px 9px;border-radius:9px;background:var(--dsw-alias-bg-layer-1);border-left:3px solid var(--dsw-alias-state-warn-primary)}
 .qw-alert-details{margin-top:2px}
 .qw-alert-details summary{cursor:pointer;font-size:11px;color:var(--dsw-alias-brand-primary);width:max-content}

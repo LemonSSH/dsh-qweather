@@ -67,6 +67,10 @@ export const DEFAULTS = {
   hourlyHours: 24,
   dailyDays: 3,
   autoLocate: true,
+  // IP 定位服务：auto 依次尝试全部内置服务；也可在设置 → 位置手动指定。
+  ipProvider: 'auto',
+  // 多日预报：默认折叠日间/夜间详细预报，按需开启。
+  dayNightDetail: false,
   // 胶囊自定义：默认展示天气图标、地区、温度、湿度、AQI 与预警，宽度不设上限。
   chipIcon: true,
   chipPlace: true,
@@ -98,6 +102,9 @@ export const UPDATE_TIMEOUT_MS = 8000
 
 /** 天气图标画法：线性 / 实心 / 双色 / 单色（设置 → 显示）。 */
 export const ICON_STYLE_CHOICES = ['line', 'filled', 'duotone', 'mono']
+
+/** IP 地址查询提供商：auto 表示沿用原来的自动回退顺序。 */
+export const IP_PROVIDER_CHOICES = ['auto', 'myip', 'ipinfo', 'ipapi', 'ipapi-co']
 
 /** 定位结果与手动位置相差超过这个距离（公里）就提示用户选择。 */
 export const LOCATION_MISMATCH_KM = 15

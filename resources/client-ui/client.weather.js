@@ -60,6 +60,26 @@ window.__ModuleLoader__.load({
       /** 风向 + 风力：风级后缀随语言变化，读取的是装配后的最新文案字典。 */
       const windText = (wind, scale) => `${wind ?? '–'}${scale ? `${scale}${T.windScaleSuffix ?? ''}` : ''}`
 
+      /** 降水显示：有量先报量、再报概率；都没有时明确写「无降水」，不再用 0 mm 或湿度冒充。 */
+      const precipText = (amount, pop, type) => {
+        const value = Number(amount)
+        const chance = Number(pop)
+        const hasAmount = Number.isFinite(value) && value > 0
+        const hasChance = Number.isFinite(chance) && chance > 0
+        if (!hasAmount && !hasChance) return T.noPrecip ?? 'No precipitation'
+        const parts = []
+        if (hasAmount) parts.push(valueOf(value, ' mm'))
+        if (hasChance) parts.push(percentOf(chance))
+        if (type && hasAmount) parts.push(String(type))
+        return parts.join(' · ')
+      }
+
+      /** 多日列表里的降水项：有数据带上「降水」标签，无数据直接显示「无降水」。 */
+      const precipCell = (amount, pop) => {
+        const text = precipText(amount, pop)
+        return text === (T.noPrecip ?? 'No precipitation') ? text : `${T.precip} ${text}`
+      }
+
       /** 预警卡片精简：默认只显示标题 + 等级色，长文本折叠在「详情」里，避免多条预警时刷屏。 */
       const alertCard = (alert, index, tz) => {
         const meta = [alert.event, alert.severity, alert.sender].filter(Boolean).join(' · ')
@@ -377,7 +397,7 @@ window.__ModuleLoader__.load({
                   cell(T.visibility, current.visibility ?? '–'),
                   cell(T.dew, deg(current.dewPoint)),
                   cell(T.cloud, percentOf(current.cloudCover)),
-                  cell(T.precip, `${valueOf(current.precipitation, ' mm')}${current.precipitationType ? ` ${current.precipitationType}` : ''}`),
+                  cell(T.precip, precipText(current.precipitation, null, current.precipitationType)),
                 ),
               )
             : null,
@@ -398,6 +418,7 @@ window.__ModuleLoader__.load({
                           text: current.text,
                           temp: current.temperature,
                           humidity: current.humidity,
+                          precip: current.precipitation,
                           wind: current.wind,
                           windScale: current.windScale,
                         }
@@ -412,7 +433,7 @@ window.__ModuleLoader__.load({
                           className: 'qw-hour',
                           key: `${hour.time}-${index}`,
                           'data-now': hour.now ? 'true' : undefined,
-                          title: `${hour.time} ${hour.text} ${deg(hour.temp)} ${T.humidity}${percentOf(hour.humidity)} ${windText(hour.wind, hour.windScale)}`,
+                          title: `${hour.time} ${hour.text} ${deg(hour.temp)} ${T.humidity}${percentOf(hour.humidity)} ${windText(hour.wind, hour.windScale)} ${T.precip} ${precipText(hour.precip, hour.pop)}`,
                         },
                         h('span', { className: 'qw-muted' }, hour.time),
                         WeatherGlyph({ code: hour.code, size: 18 }),
@@ -450,12 +471,33 @@ window.__ModuleLoader__.load({
                       h(
                         'div',
                         { className: 'qw-day-sub' },
-                        h('span', null, `${T.pop} ${percentOf(day.pop)}`),
-                        h('span', null, `${T.precip} ${valueOf(day.precip, ' mm')}`),
+                        h('span', null, precipCell(day.precip, day.pop)),
                         h('span', null, `${T.uv} ${day.uvMax ?? '–'}`),
                         h('span', null, `${T.humidity} ${percentOf(day.humidity)}`),
                         h('span', null, windText(day.wind, day.windScale)),
                       ),
+                      data?.dayNightDetail && day.dayNight
+                        ? h(
+                            'div',
+                            { className: 'qw-day-night' },
+                            [
+                              ['day', T.dayNightDay, T.dayNightDayTime],
+                              ['night', T.dayNightNight, T.dayNightNightTime],
+                            ].map(([part, label, time]) => {
+                              const item = day.dayNight[part] ?? {}
+                              return h(
+                                'div',
+                                { className: 'qw-day-night-row', key: part },
+                                h('span', { className: 'qw-muted' }, `${label} ${time}`),
+                                h('span', null, item.text || '–'),
+                                h('b', null, deg(item.temp)),
+                                h('span', null, `${T.humidity} ${percentOf(item.humidity)}`),
+                                h('span', null, windText(item.wind, item.windScale)),
+                                h('span', null, `${T.precip} ${precipCell(item.precip, item.pop)}`),
+                              )
+                            }),
+                          )
+                        : null,
                     ),
                   ),
                 ),

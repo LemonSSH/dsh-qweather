@@ -9,7 +9,7 @@
  *   - 模块：meta（版本/URL/兜底文案）、styles（CSS）、runtime（共享状态与数据）、
  *     format（数值格式化）、transfer（设置导入/导出）、icons（SVG 天气图标）、
  *     chrome（浮窗骨架）、chip（胶囊，内容/宽度/字号/温度模式由「设置 → 胶囊」驱动）、
- *     weather（天气小窗，预警卡片默认折叠长文本、等级由左侧色条体现、时间按定位城市时区显示）、settings（设置窗，含「胶囊」自定义页）。
+ *     weather（天气小窗，降水统一展示量/概率、无降水不再显示 0 mm，预警卡片默认折叠长文本、时间按定位城市时区显示）、settings（设置窗，含「胶囊」自定义页）。
  *
  * 数据来自 Host 半边的同源路由 /qweather/*；私钥只在 Host 进程里。
  * 修改任一 client.*.js 分片后请一并 touch 本入口：分块 URL 的 revision 跟随入口 mtime/大小，

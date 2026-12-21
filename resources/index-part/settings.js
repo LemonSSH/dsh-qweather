@@ -11,6 +11,7 @@ import {
   CHIP_MAX_WIDTH_CHOICES,
   CHIP_FONT_SIZE_CHOICES,
   CHIP_TEMP_MODE_CHOICES,
+  IP_PROVIDER_CHOICES,
   normalizeLocaleCode,
 } from './constants.js'
 import { msg } from './texts.js'
@@ -64,6 +65,12 @@ export function normalizeChipTempMode(value) {
   return CHIP_TEMP_MODE_CHOICES.includes(mode) ? mode : DEFAULTS.chipTempMode
 }
 
+/** IP 定位服务：认不出的值回到自动模式。 */
+export function normalizeIpProvider(value) {
+  const provider = String(value ?? '').trim().toLowerCase()
+  return IP_PROVIDER_CHOICES.includes(provider) ? provider : DEFAULTS.ipProvider
+}
+
 export function asText(value, fallback = '') {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : fallback
 }
@@ -105,6 +112,8 @@ export function readSettings(config) {
     hourlyHours: normalizeChoice(raw.hourlyHours, HOURLY_CHOICES, 24),
     dailyDays: normalizeChoice(raw.dailyDays, DAILY_CHOICES, 3),
     autoLocate: raw.autoLocate !== false,
+    ipProvider: normalizeIpProvider(raw.ipProvider),
+    dayNightDetail: raw.dayNightDetail === true,
     // 胶囊自定义：布尔项默认开启，宽度 0 表示不限，字号限制在 10–24。
     chipIcon: raw.chipIcon !== false,
     chipPlace: raw.chipPlace !== false,

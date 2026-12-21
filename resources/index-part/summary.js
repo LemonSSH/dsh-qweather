@@ -76,6 +76,29 @@ export async function buildSummary(state, settings, override = null, options = {
     moonrise: hourMinute(day.astro?.moonrise, place.tz),
     moonset: hourMinute(day.astro?.moonset, place.tz),
     moonPhase: moonPhaseName(day.astro?.moonPhase),
+    // 日间 7:00–19:00、夜间 19:00–次日 7:00 的详细预报，按设置按需下发。
+    dayNight: settings.dayNightDetail
+      ? {
+          day: {
+            text: day.daytime?.condition?.text ?? '',
+            temp: Number(day.temperatureMax?.value),
+            humidity: Number(day.daytime?.humidity),
+            wind: windName(day.daytime?.wind?.direction?.compass),
+            windScale: day.daytime?.wind?.scale ?? null,
+            precip: Number(day.daytime?.precipitation?.amount?.value) || 0,
+            pop: Number(day.daytime?.precipitation?.probability) || 0,
+          },
+          night: {
+            text: day.nighttime?.condition?.text ?? '',
+            temp: Number(day.temperatureMin?.value),
+            humidity: Number(day.nighttime?.humidity),
+            wind: windName(day.nighttime?.wind?.direction?.compass),
+            windScale: day.nighttime?.wind?.scale ?? null,
+            precip: Number(day.nighttime?.precipitation?.amount?.value) || 0,
+            pop: Number(day.nighttime?.precipitation?.probability) || 0,
+          },
+        }
+      : null,
   })
   return {
     ok: true,
@@ -100,6 +123,7 @@ export async function buildSummary(state, settings, override = null, options = {
     autoLocate: settings.autoLocate,
     hourlyHours: settings.hourlyHours,
     dailyDays: settings.dailyDays,
+    dayNightDetail: settings.dayNightDetail,
     // 胶囊自定义：客户端据此决定显示哪些项、宽度与字号。
     chipIcon: settings.chipIcon,
     chipPlace: settings.chipPlace,

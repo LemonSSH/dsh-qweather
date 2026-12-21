@@ -60,10 +60,19 @@ const GEOIP_TTL_MS = 86_400_000
 
 /**
  * families 决定端点可用于哪一族；族由响应里的 ip 字段判定（含 ':' 即 IPv6），
- * 不依赖运行环境的协议栈偏好。ip-api.com 只走 IPv4，其余两家同时支持两族。
+ * 不依赖运行环境的协议栈偏好。ip-api.com 只走 IPv4，其余三家同时支持两族；
+ * 自动模式优先尝试 MyIP.la，失败后再依次回退。
  */
 const GEOIP_ENDPOINTS = [
   {
+    id: 'myip',
+    families: ['ipv6', 'ipv4'],
+    url: 'https://api.myip.la/en?json',
+    pick: (body) =>
+      geoPlace(body?.ip, Number(body?.location?.latitude), Number(body?.location?.longitude), body?.location?.city ?? '', body?.location?.province ?? '', body?.location?.country_name ?? ''),
+  },
+  {
+    id: 'ipinfo',
     families: ['ipv6', 'ipv4'],
     url: 'https://ipinfo.io/json',
     pick: (body) => {
@@ -72,6 +81,7 @@ const GEOIP_ENDPOINTS = [
     },
   },
   {
+    id: 'ipapi',
     families: ['ipv4'],
     url: 'https://ip-api.com/json/?fields=status,lat,lon,city,regionName,country',
     pick: (body) =>
@@ -80,6 +90,7 @@ const GEOIP_ENDPOINTS = [
         : null,
   },
   {
+    id: 'ipapi-co',
     families: ['ipv6', 'ipv4'],
     url: 'https://ipapi.co/json/',
     pick: (body) =>
@@ -93,11 +104,13 @@ function matchesFamily(ip, family) {
   return family === 'ipv6' ? ip.includes(':') : !ip.includes(':')
 }
 
-async function geoIpLookup(state, family) {
-  const key = `geoip:${family}`
+async function geoIpLookup(state, settings, family) {
+  const provider = typeof settings?.ipProvider === 'string' ? settings.ipProvider : 'auto'
+  const key = `geoip:${provider}:${family}`
   const hit = state.cache.get(key)
   if (hit && hit.expiresAt > Date.now()) return hit.value
   for (const endpoint of GEOIP_ENDPOINTS) {
+    if (provider !== 'auto' && endpoint.id !== provider) continue
     if (!endpoint.families.includes(family)) continue
     try {
       // 查自身公网 IP 必须直连：全局 fetch 可能被 NODE_USE_ENV_PROXY 走系统代理，
@@ -144,7 +157,7 @@ export async function locatePlace(state, settings, lat, lon, family = 'ipv6') {
   if (hasGps) {
     return { ok: true, source: 'gps', place: await placeFromCoordinates(state, settings, lat, lon) }
   }
-  const ip = await geoIpLookup(state, wanted)
+  const ip = await geoIpLookup(state, settings, wanted)
   if (!ip) {
     return { ok: false, source: 'geoip', ipFamily: wanted, error: msg('locateUnavailable') }
   }

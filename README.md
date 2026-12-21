@@ -95,6 +95,8 @@ Web UI 不再是一个大文件：入口 `resources/client-ui/client-ui.js` 只�
 | `hourlyHours` | | `24` | 小窗逐小时条数：8 / 12 / 24 |
 | `dailyDays` | | `3` | 小窗未来天数（从明天起）：3 / 7 |
 | `autoLocate` | | `true` | 关闭后完全不请求 GPS、不查 GeoIP |
+| `ipProvider` | | `auto` | 公网 IP 查询提供商：`auto` 优先尝试 MyIP.la，再依次回退 ipinfo.io / ip-api.com / ipapi.co；也可指定 `myip` / `ipinfo` / `ipapi` / `ipapi-co` 只使用其中一个 |
+| `dayNightDetail` | | `false` | 多日预报是否展开日间（7:00–19:00）/夜间（19:00–次日 7:00）详细预报 |
 | `updateUrl` | | `https://github.com/LemonSSH/dsh-qweather/release/latest/version.json` | 「关于 → 检查更新」读取的 `version.json` 地址；GitHub 页面地址自动转成 raw 文件地址，可改成自建/镜像源 |
 | `publicKey` | | — | 仅用于显示 SHA256 指纹与校验密钥对是否配对，可不填 |
 
@@ -114,6 +116,15 @@ Web UI 不再是一个大文件：入口 `resources/client-ui/client-ui.js` 只�
 这些设置与其余设置一样写进独立设置文件、立即热生效；它们进入摘要缓存键，切换后无需手工清缓存。未就绪状态（加载中 / 未配置 / 定位中）始终显示状态文案，不受「地区名称」开关影响。
 
 天气小窗的「预警」区默认只显示每条预警的标题与等级色，事件 / 级别 / 来源 / 生效时间 / 描述 / 防御指南等长文本折叠在「详情」里，多条预警时不再刷屏；点开「详情」即可查看完整内容。
+
+### 逐小时 / 多日预报
+
+- 逐小时列表末行显示降水概率（无降水时显示湿度）；悬停提示同时包含温度、天气、湿度、风与降水（概率与雨量）。
+- 多日预报可开启「日间/夜间详细预报」（设置 → 显示）：开启后每一天额外列出日间（7:00–19:00）与夜间（19:00–次日 7:00）的天气、气温、湿度、风与降水；关闭后保持紧凑单行显示。
+
+### IP 定位提供商
+
+设置 → 位置 →「IP 查询提供商」可手动指定自动定位使用的公网 IP 查询服务：`auto`（默认，优先 MyIP.la，失败后依次回退 ipinfo.io / ip-api.com / ipapi.co）、`myip`（MyIP.la）、`ipinfo`（ipinfo.io）、`ipapi`（ip-api.com，仅 IPv4）、`ipapi-co`（ipapi.co）。指定后只使用该项，按 IP 族缓存一天；原始公网 IP 仍不写入缓存、不下发界面、不进入日志。
 
 ### 设置存储（dsh-qweather-userprofile.yml）
 
