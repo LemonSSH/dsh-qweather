@@ -2,10 +2,11 @@
  * dsh-qweather Host 模块：/qweather/* 同源 HTTP 路由。
  * 给 Web UI 提供摘要、设置读写（独立存储文件）、定位、语言文件，以及给 bot 的结构化汇总。
  */
-import { createHash, createPublicKey } from 'node:crypto'
+import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { dirname } from 'node:path'
-import { readFile, stat } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { dirname, join as joinPath } from 'node:path'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { QWeatherError } from './errors.js'
 import { DEFAULTS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, ICON_STYLE_CHOICES, CHIP_MAX_WIDTH_CHOICES, CHIP_FONT_SIZE_CHOICES, CHIP_TEMP_MODE_CHOICES, IP_PROVIDER_CHOICES, localeFileOf } from './constants.js'
 import {
@@ -30,6 +31,10 @@ import { checkUpdate } from './update.js'
 import { msg, setMessagesLang } from './texts.js'
 
 const ORIGIN = 'http://127.0.0.1'
+
+/** 一键生成的密钥对文件：沿用官方文档命名，与设置文件同目录。 */
+const GENERATED_PRIVATE_FILE = 'ed25519-private.pem'
+const GENERATED_PUBLIC_FILE = 'ed25519-public.pem'
 
 const EDITABLE_FIELDS = [
   'apiHost',
@@ -304,6 +309,65 @@ async function saveSettings(patch, hooks = {}) {
 }
 
 /**
+ * 一键生成 Ed25519 密钥对：PEM 文件写到设置文件同目录，PEM 全文直接导入设置。
+ * 配置文件里已有密钥（或目标文件已存在）时先返回 needsConfirm，不改动任何东西。
+ * 用 Node 的 ed25519 + PKCS#8/SPKI PEM，与官方文档的 OpenSSL 产物等价。
+ */
+async function generateKeyPair(overwrite, hooks = {}) {
+  const { state, settings, store } = hooks
+  if (!store?.path) return { ok: false, error: msg('noStoreDir') }
+  const dir = dirname(store.path)
+  const privatePath = joinPath(dir, GENERATED_PRIVATE_FILE)
+  const publicPath = joinPath(dir, GENERATED_PUBLIC_FILE)
+
+  const fileState = readStore(store.path)
+  if (fileState.error) return { ok: false, error: fileState.error }
+  const data = fileState.data ?? {}
+  const hasStoredPair = Boolean(
+    data.privateKey || data.privateKeyPath || data.privateKeyName || data.publicKey || data.publicKeyName,
+  )
+  const filesExist = existsSync(privatePath) || existsSync(publicPath)
+  if ((hasStoredPair || filesExist) && overwrite !== true) {
+    return { ok: false, needsConfirm: true, error: msg('keyOverwriteNeeded') }
+  }
+
+  let material
+  try {
+    material = generateKeyPairSync('ed25519', {
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    })
+  } catch (error) {
+    return { ok: false, error: msg('keyGenerateFailed', { reason: String(error?.message ?? error) }) }
+  }
+
+  // 先落文件再写设置：设置里存的是 PEM 全文，文件只是留档与上传公钥用。
+  try {
+    await writeFile(privatePath, material.privateKey, { encoding: 'utf8', mode: 0o600 })
+    await writeFile(publicPath, material.publicKey, { encoding: 'utf8', mode: 0o644 })
+  } catch (error) {
+    return { ok: false, error: msg('keyWriteFailed', { reason: String(error?.message ?? error) }) }
+  }
+
+  const patch = {
+    privateKey: material.privateKey,
+    privateKeyPath: '',
+    privateKeyName: GENERATED_PRIVATE_FILE,
+    publicKey: material.publicKey,
+    publicKeyName: GENERATED_PUBLIC_FILE,
+  }
+  const error = commitStore(state, settings, store, patch, true)
+  if (error) return { ok: false, error }
+  return {
+    ok: true,
+    privateKeyName: GENERATED_PRIVATE_FILE,
+    publicKeyName: GENERATED_PUBLIC_FILE,
+    publicKeyFingerprint: publicKeyFingerprint(settings),
+    saved: Object.keys(patch),
+  }
+}
+
+/**
  * 在系统文件管理器里打开独立设置文件所在目录。
  * 界面上不再展示设置文件与配套文件的完整路径，改为这个动作：路径不会经界面外泄，
  * 想看内容的人自己进目录。
@@ -424,6 +488,11 @@ export function routeHandler(settings, state, store) {
       }
       if (request.method === 'POST' && pathname === '/qweather/settings/reset') {
         return sendJson(response, 200, await resetSettings({ state, settings, store }))
+      }
+      // 一键生成 Ed25519 密钥对：写文件 + 直接导入设置；已有密钥时先返回 needsConfirm。
+      if (request.method === 'POST' && pathname === '/qweather/keys/generate') {
+        const body = await readJsonBody(request)
+        return sendJson(response, 200, await generateKeyPair(body.overwrite === true, { state, settings, store }))
       }
       return sendJson(response, 404, { ok: false, error: msg('unknownRoute') })
     } catch (error) {

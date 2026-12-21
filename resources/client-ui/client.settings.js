@@ -76,6 +76,8 @@ window.__ModuleLoader__.load({
         const [resetState, setResetState] = React.useState({ busy: false, label: '', armed: false })
         const [dirState, setDirState] = React.useState({ busy: false, label: '' })
         const [transferState, setTransferState] = React.useState({ busy: false, action: '', status: '' })
+        const [keyBusy, setKeyBusy] = React.useState(false)
+        const [keyArmed, setKeyArmed] = React.useState(false)
         const privateInput = React.useRef(null)
         const publicInput = React.useRef(null)
         const importInput = React.useRef(null)
@@ -114,6 +116,8 @@ window.__ModuleLoader__.load({
             setResetState({ busy: false, label: '', armed: false })
             setDirState({ busy: false, label: '' })
             setTransferState({ busy: false, action: '', status: '' })
+            setKeyBusy(false)
+            setKeyArmed(false)
             patch({ update: { busy: false, result: null, error: '', checkedAt: 0 } })
             loadDetail()
           }
@@ -160,6 +164,52 @@ window.__ModuleLoader__.load({
           setFields((current) => ({ ...(current ?? {}), publicKey: picked.text, publicKeyName: location }))
           setPublicPreview({ name: picked.name, path: picked.path, fingerprint: await sha256Hex(picked.text.trim()) })
           setStatus(`${T.publicImported}：${location}`)
+        }
+
+        /**
+         * 一键生成：先让 Host 检查是否已有密钥；needsConfirm 时询问用户，确认后再带
+         * overwrite 重发。Host 负责写 PEM 文件与导入设置，界面只负责刷新状态。
+         */
+        const generateKeypair = async () => {
+          const run = async (overwrite) => {
+            setKeyBusy(true)
+            setStatus(T.generating)
+            try {
+              const result = await postJson('/qweather/keys/generate', { overwrite })
+              if (result.needsConfirm) {
+                setStatus('')
+                return result
+              }
+              if (result.ok) {
+                setStatus(`${T.keyGenerated}：${result.privateKeyName} / ${result.publicKeyName}`)
+                await loadDetail()
+                await refresh()
+              } else {
+                setStatus(String(result.error ?? T.unavailable))
+              }
+              return result
+            } catch (cause) {
+              setStatus(cause?.message ?? String(cause))
+              return { ok: false }
+            } finally {
+              setKeyBusy(false)
+            }
+          }
+          const first = await run(false)
+          if (!first?.needsConfirm) return
+          // 有原生 confirm 就直接用；被 webview 拦掉时退回与「重置设置」一致的二次点击确认。
+          if (typeof window.confirm === 'function') {
+            if (window.confirm(T.generateKeyConfirm)) await run(true)
+            return
+          }
+          if (keyArmed) {
+            setKeyArmed(false)
+            await run(true)
+            return
+          }
+          setKeyArmed(true)
+          setStatus(T.generateKeyConfirm)
+          window.setTimeout(() => setKeyArmed((current) => (current ? false : current)), 5000)
         }
 
         const save = async () => {
@@ -523,6 +573,17 @@ window.__ModuleLoader__.load({
                       h(
                         'div',
                         { className: 'qw-file-row' },
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'qw-button',
+                            onClick: generateKeypair,
+                            disabled: keyBusy,
+                            title: T.generateKeyHint,
+                          },
+                          keyBusy ? T.generating : T.generateKeyPair,
+                        ),
                         h('button', { type: 'button', className: 'qw-button', onClick: () => publicInput.current?.click() }, T.selectPublicKey),
                         h('button', { type: 'button', className: 'qw-button', onClick: () => privateInput.current?.click() }, T.selectPrivateKey),
                         showPair
