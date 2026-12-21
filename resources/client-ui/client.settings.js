@@ -518,7 +518,7 @@ window.__ModuleLoader__.load({
                           rel: 'noreferrer noopener',
                           title: 'https://dev.qweather.com/docs/configuration/authentication/#generate-ed25519-key',
                         },
-                        T.tutorialLink,
+                        `↗ ${T.tutorialLink}`,
                       ),
                       h(
                         'div',
