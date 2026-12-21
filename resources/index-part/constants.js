@@ -75,7 +75,7 @@ export const DEFAULTS = {
 export const USER_AGENT = 'dsh-qweather/1.0'
 
 /** 与 package.json、client.meta.js、client-ui.js 的 CHUNKS_REV 保持一致。 */
-export const PLUGIN_VERSION = '0.0.22.261218'
+export const PLUGIN_VERSION = '0.0.23.261221'
 
 /**
  * 在线升级检查入口：仓库内的 version.json，不含个人信息。
@@ -139,25 +139,36 @@ export const OUTPUT_SCHEMA = {
   additionalProperties: false,
 }
 
+/** 16 方位风向中文名：采用气象惯用的「偏」字命名，避免「北东北风」这类生硬直译。 */
 export const COMPASS_ZH = {
   n: '北风',
-  nne: '北东北风',
+  nne: '东北偏北风',
   ne: '东北风',
-  ene: '东东北风',
+  ene: '东北偏东风',
   e: '东风',
-  ese: '东东南风',
+  ese: '东南偏东风',
   se: '东南风',
-  sse: '南东南风',
+  sse: '东南偏南风',
   s: '南风',
-  ssw: '南西南风',
+  ssw: '西南偏南风',
   sw: '西南风',
-  wsw: '西西南风',
+  wsw: '西南偏西风',
   w: '西风',
-  wnw: '西西北风',
+  wnw: '西北偏西风',
   nw: '西北风',
-  nnw: '北西北风',
+  nnw: '西北偏北风',
   vrb: '不定风',
   none: '静风',
+}
+
+/**
+ * 风向箭头：指向风的来向（与风向名称一致，如「北风」用 ↑）。
+ * 16 方位归入 8 个方向箭头；不定风用环形箭头；静风无方向，不设箭头。
+ */
+export const COMPASS_ARROW = {
+  n: '↑', nne: '↗', ne: '↗', ene: '→', e: '→', ese: '↘', se: '↘', sse: '↓',
+  s: '↓', ssw: '↙', sw: '↙', wsw: '←', w: '←', wnw: '↖', nw: '↖', nnw: '↑',
+  vrb: '⟳',
 }
 
 export const SEVERITY_ZH = {

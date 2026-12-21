@@ -1,7 +1,7 @@
 /**
  * dsh-qweather Host 模块：数值、时间与文本格式化。
  */
-import { COMPASS_ZH, SEVERITY_ZH, COLOR_ZH, MOON_PHASE_ZH, SUBSCRIPT_DIGITS } from './constants.js'
+import { COMPASS_ZH, COMPASS_ARROW, SEVERITY_ZH, COLOR_ZH, MOON_PHASE_ZH, SUBSCRIPT_DIGITS } from './constants.js'
 
 export function round(value, digits = 0) {
   const parsed = Number(value)
@@ -40,7 +40,16 @@ export function clip(value, limit) {
 }
 
 export function windName(compass) {
-  return COMPASS_ZH[String(compass ?? '').toLowerCase()] ?? '风向不明'
+  const key = String(compass ?? '').toLowerCase()
+  const name = COMPASS_ZH[key] ?? '风向不明'
+  const arrow = COMPASS_ARROW[key]
+  return arrow ? `${arrow} ${name}` : name
+}
+
+/** 由中文风向名反查箭头，供历史天气这类直接返回文字风向的接口复用。 */
+export function windArrowFromName(name) {
+  const key = Object.keys(COMPASS_ZH).find((code) => COMPASS_ZH[code] === String(name ?? ''))
+  return key ? COMPASS_ARROW[key] ?? '' : ''
 }
 
 /** 天气现象 code 的分段区间（互不重叠，顺序即优先级）。 */

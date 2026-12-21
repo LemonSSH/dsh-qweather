@@ -15,6 +15,7 @@ import {
   visibility,
   clip,
   windName,
+  windArrowFromName,
   weatherEmoji,
   moonPhaseName,
   severityName,
@@ -472,7 +473,7 @@ async function reportHistory(state, settings, place, input) {
   )
   for (const hour of hourly) {
     lines.push(
-      `${hourMinute(hour.time, place.tz)} ${weatherEmoji(hour.icon)} ${hour.text ?? '-'} ${round(hour.temp)}°C 湿度${percent(hour.humidity)} ${hour.windDir ?? ''}${hour.windScale ?? '-'}级 降水${round(hour.precip, 1)}mm`,
+      `${hourMinute(hour.time, place.tz)} ${weatherEmoji(hour.icon)} ${hour.text ?? '-'} ${round(hour.temp)}°C 湿度${percent(hour.humidity)} ${windArrowFromName(hour.windDir) ? `${windArrowFromName(hour.windDir)} ` : ''}${hour.windDir ?? ''}${hour.windScale ?? '-'}级 降水${round(hour.precip, 1)}mm`,
     )
   }
   // 时光机是 v7 接口，来源在 refer.sources，同样必须完整显示。

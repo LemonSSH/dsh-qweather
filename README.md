@@ -1,6 +1,6 @@
 # dsh-qweather · 和风天气 DSH 插件
 
-![version](https://img.shields.io/badge/version-0.0.20.261218-4c6ef5)
+![version](https://img.shields.io/badge/version-0.0.23.261221-4c6ef5)
 ![license](https://img.shields.io/badge/license-MIT-2f9e44)
 ![platform](https://img.shields.io/badge/platform-DeepSeek%20Harness%20(Web)-6c757d)
 ![auth](https://img.shields.io/badge/auth-JWT%20Ed25519%20(EdDSA)-2f9e44)
@@ -66,6 +66,9 @@ dsh-qweather/                 # 本目录即插件包（@LemonSSH/dsh-qweather�
 │       ├── client.chip.js      # 天气胶囊
 │       ├── client.weather.js   # 天气小窗
 │       └── client.settings.js  # 设置窗（五个选项卡）
+├── test/
+│   ├── smoke.mjs             # Host 半边离线冒烟测试
+│   └── client-harness.mjs    # 客户端装配冒烟测试（Node 模拟模块加载器）
 ├── package.json      # 插件清单与 dsh bundle/client 声明
 ├── dsh-qweather.patch.yml  # DSH bundle 补丁（注册 dsh-qweather 行与默认配置）
 ├── LICENSE           # MIT 许可证全文
@@ -73,6 +76,9 @@ dsh-qweather/                 # 本目录即插件包（@LemonSSH/dsh-qweather�
 │   ├── zh-cn.json    # 简体中文（源）：meta 插件描述 / ui 界面 / msg Host 提示语 / codes 接口错误码
 │   ├── zh-tw.json    # 繁体中文，与 zh-cn 逐键同步；只做字形转换（設置 / 預報 / 緩存），术语与简体保持一致
 │   └── en.json       # 英文，同样逐键同步；四段由 test/smoke.mjs 校验键、类型与 {占位符} 一致
+├── release/
+│   └── latest/
+│       └── version.json  # 升级检查用的版本文件（发布时更新 version / releaseUrl / notes）
 ├── icon.svg
 ├── update.md         # 更新记录（从 README 迁出的完整历史）
 └── README.md         # 本文件
@@ -233,7 +239,7 @@ node test/smoke.mjs
 
 ## 版本与发布约定
 
-版本号四处同源：`package.json` 的 `version`（`0.0.20+261218` 显示为 `0.0.20.261218`）、`client.meta.js` 的 `PLUGIN_VERSION`、入口 `client-ui.js` 的 `CHUNKS_REV`、Host `resources/index-part/constants.js` 的 `PLUGIN_VERSION`，一致性由 `test/client-harness.mjs` 校验；顶部徽章 `badge/version-<显示版本>` 也随版本一起改。在线升级比较只看前三段语义版本，`+构建号` 与显示用的第四段不参与比较，因此 `0.0.20+261218` 与 `0.0.20.261218` 视为同一版。
+版本号四处同源：`package.json` 的 `version`（`0.0.23+261221` 显示为 `0.0.23.261221`）、`client.meta.js` 的 `PLUGIN_VERSION`、入口 `client-ui.js` 的 `CHUNKS_REV`、Host `resources/index-part/constants.js` 的 `PLUGIN_VERSION`，一致性由 `test/client-harness.mjs` 校验；顶部徽章 `badge/version-<显示版本>` 也随版本一起改。在线升级比较只看前三段语义版本，`+构建号` 与显示用的第四段不参与比较，因此 `0.0.23+261221` 与 `0.0.23.261221` 视为同一版。
 
 - 版本号**只在发版时由维护者手动修改**；日常改动（界面调整、归因位置、文案与样式增删）不自动 bump，改完直接跑 `node test/smoke.mjs` 与 `node test/client-harness.mjs`；
 - 只希望浏览器重新拉取 `client.*.js` 分片时，touch 入口 `client-ui.js` 的 mtime 即可——分块 URL 的 revision 跟随入口文件的 mtime/大小，无须为缓存问题动版本号；
