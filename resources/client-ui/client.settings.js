@@ -77,7 +77,8 @@ window.__ModuleLoader__.load({
         const [dirState, setDirState] = React.useState({ busy: false, label: '' })
         const [transferState, setTransferState] = React.useState({ busy: false, action: '', status: '' })
         const [keyBusy, setKeyBusy] = React.useState(false)
-        const [keyArmed, setKeyArmed] = React.useState(false)
+        // 原生 confirm 被 webview 拦掉时，就地渲染同一套确认流程：{ message, yes, no }
+        const [keyConfirm, setKeyConfirm] = React.useState(null)
         const privateInput = React.useRef(null)
         const publicInput = React.useRef(null)
         const importInput = React.useRef(null)
@@ -117,7 +118,7 @@ window.__ModuleLoader__.load({
             setDirState({ busy: false, label: '' })
             setTransferState({ busy: false, action: '', status: '' })
             setKeyBusy(false)
-            setKeyArmed(false)
+            setKeyConfirm(null)
             patch({ update: { busy: false, result: null, error: '', checkedAt: 0 } })
             loadDetail()
           }
@@ -167,23 +168,26 @@ window.__ModuleLoader__.load({
         }
 
         /**
-         * 一键生成：先让 Host 检查是否已有密钥；needsConfirm 时询问用户，确认后再带
-         * overwrite 重发。Host 负责写 PEM 文件与导入设置，界面只负责刷新状态。
+         * 一键生成：先让 Host 检查是否已有密钥；needsConfirm 时先问是否覆盖配置，
+         * 取消则再问是否仅生成文件（不导入配置）。Host 负责写 PEM 文件与导入设置。
          */
         const generateKeypair = async () => {
-          const run = async (overwrite) => {
+          const run = async (overwrite, filesOnly = false) => {
             setKeyBusy(true)
             setStatus(T.generating)
             try {
-              const result = await postJson('/qweather/keys/generate', { overwrite })
+              const result = await postJson('/qweather/keys/generate', { overwrite, filesOnly })
               if (result.needsConfirm) {
                 setStatus('')
                 return result
               }
               if (result.ok) {
-                setStatus(`${T.keyGenerated}：${result.privateKeyName} / ${result.publicKeyName}`)
-                await loadDetail()
-                await refresh()
+                const label = filesOnly ? T.keyFilesOnlyGenerated : T.keyGenerated
+                setStatus(`${label}：${result.privateKeyName} / ${result.publicKeyName}`)
+                if (!filesOnly) {
+                  await loadDetail()
+                  await refresh()
+                }
               } else {
                 setStatus(String(result.error ?? T.unavailable))
               }
@@ -197,19 +201,39 @@ window.__ModuleLoader__.load({
           }
           const first = await run(false)
           if (!first?.needsConfirm) return
-          // 有原生 confirm 就直接用；被 webview 拦掉时退回与「重置设置」一致的二次点击确认。
-          if (typeof window.confirm === 'function') {
-            if (window.confirm(T.generateKeyConfirm)) await run(true)
-            return
-          }
-          if (keyArmed) {
-            setKeyArmed(false)
+          const overwrite = async () => {
             await run(true)
+          }
+          const filesOnly = async () => {
+            await run(false, true)
+          }
+          const cancelled = () => setStatus(T.generateKeyCancelled)
+
+          if (typeof window.confirm === 'function') {
+            if (window.confirm(T.generateKeyConfirm)) await overwrite()
+            else if (window.confirm(T.generateKeyFilesOnlyConfirm)) await filesOnly()
+            else cancelled()
             return
           }
-          setKeyArmed(true)
-          setStatus(T.generateKeyConfirm)
-          window.setTimeout(() => setKeyArmed((current) => (current ? false : current)), 5000)
+          setKeyConfirm({
+            message: T.generateKeyConfirm,
+            yes: async () => {
+              setKeyConfirm(null)
+              await overwrite()
+            },
+            no: () =>
+              setKeyConfirm({
+                message: T.generateKeyFilesOnlyConfirm,
+                yes: async () => {
+                  setKeyConfirm(null)
+                  await filesOnly()
+                },
+                no: () => {
+                  setKeyConfirm(null)
+                  cancelled()
+                },
+              }),
+          })
         }
 
         const save = async () => {
@@ -590,6 +614,15 @@ window.__ModuleLoader__.load({
                           ? h('span', { className: keyPair === 'match' ? 'qw-ok' : 'qw-error' }, keyPair === 'match' ? T.keyMatch : T.keyMismatch)
                           : null,
                       ),
+                      keyConfirm
+                        ? h(
+                            'div',
+                            { className: 'qw-note', key: 'key-confirm' },
+                            h('span', null, keyConfirm.message),
+                            h('button', { type: 'button', className: 'qw-button', onClick: keyConfirm.yes }, T.confirm),
+                            h('button', { type: 'button', className: 'qw-button', onClick: keyConfirm.no }, T.cancel),
+                          )
+                        : null,
                       h('span', { className: hasKeySource ? undefined : 'qw-error' }, keyStatus),
                       publicPath ? h('span', null, `${T.publicImported}：${publicPath}`) : null,
                       fingerprint ? h('span', { className: 'qw-fingerprint' }, `${T.publicFingerprint}：${fingerprint}`) : null,

@@ -311,25 +311,40 @@ async function saveSettings(patch, hooks = {}) {
 /**
  * 一键生成 Ed25519 密钥对：PEM 文件写到设置文件同目录，PEM 全文直接导入设置。
  * 配置文件里已有密钥（或目标文件已存在）时先返回 needsConfirm，不改动任何东西。
+ * filesOnly=true 时不碰配置，只在同目录生成新 PEM；默认文件名被占用时自动加序号，
+ * 避免覆盖可能仍在使用的旧文件。
  * 用 Node 的 ed25519 + PKCS#8/SPKI PEM，与官方文档的 OpenSSL 产物等价。
  */
-async function generateKeyPair(overwrite, hooks = {}) {
+async function generateKeyPair(overwrite, hooks = {}, filesOnly = false) {
   const { state, settings, store } = hooks
   if (!store?.path) return { ok: false, error: msg('noStoreDir') }
   const dir = dirname(store.path)
-  const privatePath = joinPath(dir, GENERATED_PRIVATE_FILE)
-  const publicPath = joinPath(dir, GENERATED_PUBLIC_FILE)
 
-  const fileState = readStore(store.path)
-  if (fileState.error) return { ok: false, error: fileState.error }
-  const data = fileState.data ?? {}
-  const hasStoredPair = Boolean(
-    data.privateKey || data.privateKeyPath || data.privateKeyName || data.publicKey || data.publicKeyName,
-  )
-  const filesExist = existsSync(privatePath) || existsSync(publicPath)
-  if ((hasStoredPair || filesExist) && overwrite !== true) {
-    return { ok: false, needsConfirm: true, error: msg('keyOverwriteNeeded') }
+  if (!filesOnly) {
+    const fileState = readStore(store.path)
+    if (fileState.error) return { ok: false, error: fileState.error }
+    const data = fileState.data ?? {}
+    const hasStoredPair = Boolean(
+      data.privateKey || data.privateKeyPath || data.privateKeyName || data.publicKey || data.publicKeyName,
+    )
+    const filesExist = existsSync(joinPath(dir, GENERATED_PRIVATE_FILE)) || existsSync(joinPath(dir, GENERATED_PUBLIC_FILE))
+    if ((hasStoredPair || filesExist) && overwrite !== true) {
+      return { ok: false, needsConfirm: true, error: msg('keyOverwriteNeeded') }
+    }
   }
+
+  let privateName = GENERATED_PRIVATE_FILE
+  let publicName = GENERATED_PUBLIC_FILE
+  if (filesOnly) {
+    let index = 1
+    while (existsSync(joinPath(dir, privateName)) || existsSync(joinPath(dir, publicName))) {
+      index += 1
+      privateName = `ed25519-private-${index}.pem`
+      publicName = `ed25519-public-${index}.pem`
+    }
+  }
+  const privatePath = joinPath(dir, privateName)
+  const publicPath = joinPath(dir, publicName)
 
   let material
   try {
@@ -349,19 +364,31 @@ async function generateKeyPair(overwrite, hooks = {}) {
     return { ok: false, error: msg('keyWriteFailed', { reason: String(error?.message ?? error) }) }
   }
 
+  // 仅生成模式：配置保持原样，不热更新、不清缓存，只把新文件名与指纹交回界面。
+  if (filesOnly) {
+    return {
+      ok: true,
+      filesOnly: true,
+      privateKeyName: privateName,
+      publicKeyName: publicName,
+      publicKeyFingerprint: createHash('sha256').update(material.publicKey.trim()).digest('hex'),
+      saved: [],
+    }
+  }
+
   const patch = {
     privateKey: material.privateKey,
     privateKeyPath: '',
-    privateKeyName: GENERATED_PRIVATE_FILE,
+    privateKeyName: privateName,
     publicKey: material.publicKey,
-    publicKeyName: GENERATED_PUBLIC_FILE,
+    publicKeyName: publicName,
   }
   const error = commitStore(state, settings, store, patch, true)
   if (error) return { ok: false, error }
   return {
     ok: true,
-    privateKeyName: GENERATED_PRIVATE_FILE,
-    publicKeyName: GENERATED_PUBLIC_FILE,
+    privateKeyName: privateName,
+    publicKeyName: publicName,
     publicKeyFingerprint: publicKeyFingerprint(settings),
     saved: Object.keys(patch),
   }
@@ -492,7 +519,7 @@ export function routeHandler(settings, state, store) {
       // 一键生成 Ed25519 密钥对：写文件 + 直接导入设置；已有密钥时先返回 needsConfirm。
       if (request.method === 'POST' && pathname === '/qweather/keys/generate') {
         const body = await readJsonBody(request)
-        return sendJson(response, 200, await generateKeyPair(body.overwrite === true, { state, settings, store }))
+        return sendJson(response, 200, await generateKeyPair(body.overwrite === true, { state, settings, store }, body.filesOnly === true))
       }
       return sendJson(response, 404, { ok: false, error: msg('unknownRoute') })
     } catch (error) {
