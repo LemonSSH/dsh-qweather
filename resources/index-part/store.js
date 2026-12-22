@@ -61,6 +61,10 @@ export const CREDENTIAL_FIELDS = [
   'proxyType',
   'httpProxy',
   'socks5Proxy',
+  'httpProxyUsername',
+  'httpProxyPassword',
+  'socks5ProxyUsername',
+  'socks5ProxyPassword',
   'allowFakeIp',
 ]
 
@@ -100,6 +104,10 @@ export const RESET_VALUES = {
   proxyType: DEFAULTS.proxyType,
   httpProxy: DEFAULTS.httpProxy,
   socks5Proxy: DEFAULTS.socks5Proxy,
+  httpProxyUsername: DEFAULTS.httpProxyUsername,
+  httpProxyPassword: DEFAULTS.httpProxyPassword,
+  socks5ProxyUsername: DEFAULTS.socks5ProxyUsername,
+  socks5ProxyPassword: DEFAULTS.socks5ProxyPassword,
   allowFakeIp: DEFAULTS.allowFakeIp,
 }
 
@@ -141,6 +149,10 @@ export const STORE_KEYS = [
   'proxyType',
   'httpProxy',
   'socks5Proxy',
+  'httpProxyUsername',
+  'httpProxyPassword',
+  'socks5ProxyUsername',
+  'socks5ProxyPassword',
   'allowFakeIp',
 ]
 

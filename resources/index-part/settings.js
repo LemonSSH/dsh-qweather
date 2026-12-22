@@ -18,7 +18,7 @@ import {
 } from './constants.js'
 import { msg } from './texts.js'
 import { normalizeApiHost, normalizeSecureUrl } from './url-guard.js'
-import { parseProxyUrl } from './proxy.js'
+import { parseProxyUrl, cleanProxyUrl, MAX_AUTH_LENGTH } from './proxy.js'
 
 /** 跟随系统：用运行环境（Node/OS）的 locale 决定，中文再按字形分流。 */
 function systemLang() {
@@ -95,11 +95,17 @@ export function readSettings(config) {
   const allowFakeIp = raw.allowFakeIp !== false
   const networkMode = NETWORK_MODE_CHOICES.includes(raw.networkMode) ? raw.networkMode : DEFAULTS.networkMode
   const proxyType = PROXY_TYPE_CHOICES.includes(raw.proxyType) ? raw.proxyType : DEFAULTS.proxyType
-  // 代理地址只在合法时保留，避免导入的设置里混入畸形代理串。
-  const proxyText = (value, kind) => {
-    const text = asText(value)
-    return text && parseProxyUrl(text, kind) ? text : ''
-  }
+  // 代理地址只保留 scheme + host + port：导入的设置里不能混入畸形代理串或内嵌凭据。
+  const proxyText = (value, kind) => cleanProxyUrl(asText(value), kind)
+  // 兼容旧设置：以前把认证信息写在代理地址里，迁移到各代理类型独立的凭据字段。
+  const legacyHttp = parseProxyUrl(asText(raw.httpProxy), 'http')
+  const legacySocks5 = parseProxyUrl(asText(raw.socks5Proxy), 'socks5')
+  const proxyAuth = (user, pass, legacy) => ({
+    username: (user === undefined ? String(legacy?.username ?? '') : String(user ?? '')).slice(0, MAX_AUTH_LENGTH),
+    password: (pass === undefined ? String(legacy?.password ?? '') : String(pass ?? '')).slice(0, MAX_AUTH_LENGTH),
+  })
+  const httpAuth = proxyAuth(raw.httpProxyUsername, raw.httpProxyPassword, legacyHttp)
+  const socks5Auth = proxyAuth(raw.socks5ProxyUsername, raw.socks5ProxyPassword, legacySocks5)
   return {
     apiHost: normalizeHost(asText(raw.apiHost), { allowFakeIp }),
     projectId: asText(raw.projectId),
@@ -140,6 +146,10 @@ export function readSettings(config) {
     proxyType,
     httpProxy: proxyText(raw.httpProxy, 'http'),
     socks5Proxy: proxyText(raw.socks5Proxy, 'socks5'),
+    httpProxyUsername: httpAuth.username,
+    httpProxyPassword: httpAuth.password,
+    socks5ProxyUsername: socks5Auth.username,
+    socks5ProxyPassword: socks5Auth.password,
     allowFakeIp,
     // 升级入口：随独立设置文件保存，不给界面改，由部署方在文件里配置。
     // 只保留安全的 https 公网地址，避免导入的设置文件把检查请求导向内网。

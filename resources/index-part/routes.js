@@ -21,7 +21,7 @@ import {
   missingSettings,
 } from './settings.js'
 import { normalizeApiHost } from './url-guard.js'
-import { parseProxyUrl } from './proxy.js'
+import { cleanProxyUrl, MAX_AUTH_LENGTH } from './proxy.js'
 import { loadPrivateKey, clearAuth, invalidKeyMessage } from './auth.js'
 import { readStore, writeStore, RESET_VALUES, CREDENTIAL_FIELDS } from './store.js'
 import { exportSettings, importSettings } from './transfer.js'
@@ -72,6 +72,10 @@ const EDITABLE_FIELDS = [
   'proxyType',
   'httpProxy',
   'socks5Proxy',
+  'httpProxyUsername',
+  'httpProxyPassword',
+  'socks5ProxyUsername',
+  'socks5ProxyPassword',
   'allowFakeIp',
 ]
 
@@ -101,8 +105,12 @@ const FIELD_NORMALIZERS = {
   chipFontSize: (value) => normalizeChoice(value, CHIP_FONT_SIZE_CHOICES, DEFAULTS.chipFontSize),
   networkMode: (value) => (NETWORK_MODE_CHOICES.includes(value) ? value : DEFAULTS.networkMode),
   proxyType: (value) => (PROXY_TYPE_CHOICES.includes(value) ? value : DEFAULTS.proxyType),
-  httpProxy: (value) => (typeof value === 'string' ? value.trim() : undefined),
-  socks5Proxy: (value) => (typeof value === 'string' ? value.trim() : undefined),
+  httpProxy: (value) => (typeof value === 'string' ? cleanProxyUrl(value, 'http') : undefined),
+  socks5Proxy: (value) => (typeof value === 'string' ? cleanProxyUrl(value, 'socks5') : undefined),
+  httpProxyUsername: (value) => (typeof value === 'string' ? value.trim() : undefined),
+  httpProxyPassword: (value) => (typeof value === 'string' ? value : undefined),
+  socks5ProxyUsername: (value) => (typeof value === 'string' ? value.trim() : undefined),
+  socks5ProxyPassword: (value) => (typeof value === 'string' ? value : undefined),
   allowFakeIp: (value) => value !== false,
 }
 
@@ -235,6 +243,11 @@ function publicSettings(settings) {
       proxyType: settings.proxyType,
       httpProxy: settings.httpProxy,
       socks5Proxy: settings.socks5Proxy,
+      httpProxyUsername: settings.httpProxyUsername,
+      socks5ProxyUsername: settings.socks5ProxyUsername,
+      // 密码只保留「是否已设置」的状态，不回传给 Web UI（与私钥同一口径）。
+      hasHttpProxyPassword: Boolean(settings.httpProxyPassword),
+      hasSocks5ProxyPassword: Boolean(settings.socks5ProxyPassword),
       allowFakeIp: settings.allowFakeIp,
     },
     refreshChoices: REFRESH_CHOICES,
@@ -375,7 +388,12 @@ async function saveSettings(patch, hooks = {}) {
     return { ok: false, error: msg('invalidApiHost') }
   }
   for (const [field, kind] of [['httpProxy', 'http'], ['socks5Proxy', 'socks5']]) {
-    if (next[field] && !parseProxyUrl(next[field], kind)) {
+    if (Object.prototype.hasOwnProperty.call(patch, field) && patch[field] && !cleanProxyUrl(patch[field], kind)) {
+      return { ok: false, error: msg('invalidProxy') }
+    }
+  }
+  for (const field of ['httpProxyUsername', 'httpProxyPassword', 'socks5ProxyUsername', 'socks5ProxyPassword']) {
+    if (Object.prototype.hasOwnProperty.call(patch, field) && String(patch[field] ?? '').length > MAX_AUTH_LENGTH) {
       return { ok: false, error: msg('invalidProxy') }
     }
   }

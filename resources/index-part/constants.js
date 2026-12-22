@@ -88,6 +88,10 @@ export const DEFAULTS = {
   proxyType: 'http',
   httpProxy: '',
   socks5Proxy: '',
+  httpProxyUsername: '',
+  httpProxyPassword: '',
+  socks5ProxyUsername: '',
+  socks5ProxyPassword: '',
   // 网络安全：允许代理 TUN 常用的 fake-ip 虚拟地址段，默认允许。
   allowFakeIp: true,
 }

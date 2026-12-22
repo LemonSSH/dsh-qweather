@@ -49,6 +49,14 @@ window.__ModuleLoader__.load({
         proxyType: 'http',
         httpProxy: '',
         socks5Proxy: '',
+        httpProxyUsername: '',
+        httpProxyPassword: '',
+        socks5ProxyUsername: '',
+        socks5ProxyPassword: '',
+        hasHttpProxyPassword: false,
+        hasSocks5ProxyPassword: false,
+        httpProxyClearPassword: false,
+        socks5ProxyClearPassword: false,
         allowFakeIp: true,
       }
 
@@ -102,7 +110,15 @@ window.__ModuleLoader__.load({
         const loadDetail = React.useCallback(async () => {
           try {
             const payload = await callJson('/qweather/settings')
-            setFields({ ...(payload.fields ?? {}), privateKey: '', publicKey: '' })
+            setFields({
+              ...(payload.fields ?? {}),
+              privateKey: '',
+              publicKey: '',
+              httpProxyPassword: '',
+              socks5ProxyPassword: '',
+              httpProxyClearPassword: false,
+              socks5ProxyClearPassword: false,
+            })
             setHasKey(Boolean(payload.hasPrivateKey))
             setDetail(payload)
             if (Array.isArray(payload.refreshChoices) && payload.refreshChoices.length) setChoices(payload.refreshChoices)
@@ -142,7 +158,12 @@ window.__ModuleLoader__.load({
 
         const set = (name) => (event) => {
           const value = event.target.value
-          setFields((current) => ({ ...(current ?? {}), [name]: value }))
+          setFields((current) => {
+            const next = { ...(current ?? {}), [name]: value }
+            if (name === 'httpProxyPassword' && value) delete next.httpProxyClearPassword
+            if (name === 'socks5ProxyPassword' && value) delete next.socks5ProxyClearPassword
+            return next
+          })
         }
 
         /** 读取用户选中的文件并校验 PEM 头；取消 / 格式错误 / 读取失败都返回 null。 */
@@ -274,6 +295,15 @@ window.__ModuleLoader__.load({
             const payload = { ...fields }
             if (!payload.privateKey) delete payload.privateKey
             if (!payload.publicKey) delete payload.publicKey
+            // 代理密码只在本次新填或明确点「清除」时提交，留空表示保持已加密保存的密码不变。
+            for (const kind of ['http', 'socks5']) {
+              const passKey = `${kind}ProxyPassword`
+              const clearKey = `${kind}ProxyClearPassword`
+              const hasKey = kind === 'http' ? 'hasHttpProxyPassword' : 'hasSocks5ProxyPassword'
+              if (!payload[passKey] && !payload[clearKey]) delete payload[passKey]
+              delete payload[clearKey]
+              delete payload[hasKey]
+            }
             const result = await postJson('/qweather/settings', payload)
             if (result.ok) {
               setStatus(T.saved)
@@ -446,6 +476,47 @@ window.__ModuleLoader__.load({
             style: { display: 'none' },
             'aria-hidden': 'true',
           })
+
+        /** 某一种代理（http / socks5）独立的用户名与密码输入框；密码不回显，留空表示保持不变。 */
+        const proxyCredentialFields = (kind) => {
+          const userKey = `${kind}ProxyUsername`
+          const passKey = `${kind}ProxyPassword`
+          const clearKey = `${kind}ProxyClearPassword`
+          const hasKey = kind === 'http' ? 'hasHttpProxyPassword' : 'hasSocks5ProxyPassword'
+          return [
+            field(userKey, T.proxyUsername, T.proxyUsernameHint, { placeholder: T.proxyUsernameOptional }),
+            h(
+              'label',
+              { className: 'qw-field', key: passKey },
+              h('span', null, T.proxyPassword),
+              h('input', {
+                className: 'qw-input',
+                type: 'password',
+                value: fields?.[passKey] ?? '',
+                onChange: set(passKey),
+                autoComplete: 'new-password',
+                spellCheck: false,
+                placeholder: fields?.[hasKey] ? T.proxyPasswordSaved : T.proxyPasswordPlaceholder,
+              }),
+              h(
+                'span',
+                { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+                T.proxyPasswordHint,
+                fields?.[hasKey]
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'qw-link',
+                        onClick: () => setFields((current) => ({ ...(current ?? {}), [passKey]: '', [clearKey]: true })),
+                      },
+                      T.proxyPasswordClear,
+                    )
+                  : null,
+              ),
+            ),
+          ]
+        }
 
         const tab = (id, label) =>
           h(
@@ -849,8 +920,11 @@ window.__ModuleLoader__.load({
                             ],
                             'http',
                           ),
-                          field('httpProxy', T.httpProxy, T.httpProxyHint, { placeholder: 'http://127.0.0.1:7890' }),
-                          field('socks5Proxy', T.socks5Proxy, T.socks5ProxyHint, { placeholder: 'socks5://127.0.0.1:1080' }),
+                          fields.proxyType === 'socks5'
+                            ? field('socks5Proxy', T.socks5Proxy, T.socks5ProxyHint, { placeholder: 'socks5://127.0.0.1:1080' })
+                            : field('httpProxy', T.httpProxy, T.httpProxyHint, { placeholder: 'http://127.0.0.1:7890' }),
+                          h('div', { className: 'qw-note' }, T.proxyCredentialHint),
+                          ...proxyCredentialFields(fields.proxyType === 'socks5' ? 'socks5' : 'http'),
                         )
                       : null,
                     h('div', { className: 'qw-note', style: { marginTop: '10px' } }, T.networkSecurity),

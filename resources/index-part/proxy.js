@@ -24,7 +24,7 @@ export const PROXY_TYPES = ['http', 'socks5']
 
 const DEFAULT_PORTS = { http: 80, https: 443, socks5: 1080, socks5h: 1080 }
 const MAX_PROXY_URL_LENGTH = 512
-const MAX_AUTH_LENGTH = 256
+export const MAX_AUTH_LENGTH = 256
 const HOSTNAME_RE = /^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?|(?:\d{1,3}\.){3}\d{1,3}|\[[0-9a-f:]+\])$/i
 
 function networkError(code, message, cause) {
@@ -86,6 +86,27 @@ export function parseProxyUrl(raw, kind = 'auto') {
   }
 }
 
+/**
+ * 归一化自定义代理地址：去掉可能内嵌的 userinfo，只保留 scheme + host + port。
+ * 凭据由独立的 httpProxy* / socks5Proxy* 字段分别保存（随设置文件整体加密），
+ * 不进入代理地址，也不会在界面或日志里回显。
+ */
+export function cleanProxyUrl(raw, kind = 'auto') {
+  const parsed = parseProxyUrl(raw, kind)
+  if (!parsed) return ''
+  const scheme = parsed.tls ? 'https' : parsed.kind === 'socks5' ? 'socks5' : 'http'
+  return `${scheme}://${parsed.host}:${parsed.port}`
+}
+
+/** 由独立凭据字段生成代理认证头；无凭据时返回空串。 */
+export function proxyAuthHeader(username, password) {
+  const user = String(username ?? '')
+  const pass = String(password ?? '')
+  if (!user && !pass) return ''
+  if (user.length > MAX_AUTH_LENGTH || pass.length > MAX_AUTH_LENGTH) return ''
+  return `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`
+}
+
 /** NO_PROXY：支持 `*`、`example.com`、`.example.com` 与可选端口。 */
 function noProxyMatches(hostname, noProxy) {
   const host = String(hostname ?? '').toLowerCase()
@@ -119,7 +140,18 @@ export function resolveProxy(settings, targetUrl) {
   }
   const useSocks5 = settings.proxyType === 'socks5'
   const raw = useSocks5 ? settings.socks5Proxy : settings.httpProxy
-  return parseProxyUrl(raw, useSocks5 ? 'socks5' : 'http')
+  const proxy = parseProxyUrl(raw, useSocks5 ? 'socks5' : 'http')
+  if (!proxy) return null
+  const username = useSocks5 ? settings.socks5ProxyUsername : settings.httpProxyUsername
+  const password = useSocks5 ? settings.socks5ProxyPassword : settings.httpProxyPassword
+  const auth = proxyAuthHeader(username, password)
+  if (!auth) return proxy
+  return {
+    ...proxy,
+    username: String(username ?? ''),
+    password: String(password ?? ''),
+    auth,
+  }
 }
 
 /** 建立到代理本身的 TCP 连接；HTTPS 代理再包一层 TLS。 */
