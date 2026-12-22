@@ -12,10 +12,13 @@ import {
   CHIP_FONT_SIZE_CHOICES,
   CHIP_TEMP_MODE_CHOICES,
   IP_PROVIDER_CHOICES,
+  NETWORK_MODE_CHOICES,
+  PROXY_TYPE_CHOICES,
   normalizeLocaleCode,
 } from './constants.js'
 import { msg } from './texts.js'
 import { normalizeApiHost, normalizeSecureUrl } from './url-guard.js'
+import { parseProxyUrl } from './proxy.js'
 
 /** 跟随系统：用运行环境（Node/OS）的 locale 决定，中文再按字形分流。 */
 function systemLang() {
@@ -82,15 +85,23 @@ export function asPositiveInt(value, fallback, max = Number.MAX_SAFE_INTEGER) {
   return Math.min(Math.floor(parsed), max)
 }
 
-export function normalizeHost(value) {
-  return normalizeApiHost(value)
+export function normalizeHost(value, options = {}) {
+  return normalizeApiHost(value, options)
 }
 
 export function readSettings(config) {
   const raw = config && typeof config === 'object' ? config : {}
   const lang = asText(raw.lang, 'auto').toLowerCase()
+  const allowFakeIp = raw.allowFakeIp !== false
+  const networkMode = NETWORK_MODE_CHOICES.includes(raw.networkMode) ? raw.networkMode : DEFAULTS.networkMode
+  const proxyType = PROXY_TYPE_CHOICES.includes(raw.proxyType) ? raw.proxyType : DEFAULTS.proxyType
+  // 代理地址只在合法时保留，避免导入的设置里混入畸形代理串。
+  const proxyText = (value, kind) => {
+    const text = asText(value)
+    return text && parseProxyUrl(text, kind) ? text : ''
+  }
   return {
-    apiHost: normalizeHost(asText(raw.apiHost)),
+    apiHost: normalizeHost(asText(raw.apiHost), { allowFakeIp }),
     projectId: asText(raw.projectId),
     keyId: asText(raw.keyId),
     developerId: asText(raw.developerId),
@@ -124,9 +135,15 @@ export function readSettings(config) {
     chipFontSize: normalizeChoice(raw.chipFontSize, CHIP_FONT_SIZE_CHOICES, DEFAULTS.chipFontSize),
     tokenTtlSeconds: asPositiveInt(raw.tokenTtlSeconds, DEFAULTS.tokenTtlSeconds, 86_400),
     timeoutMs: asPositiveInt(raw.timeoutMs, DEFAULTS.timeoutMs, 60_000),
+    // 「设置 → 网络」：连接方式、自定义代理与 fakeIP 安全开关。
+    networkMode,
+    proxyType,
+    httpProxy: proxyText(raw.httpProxy, 'http'),
+    socks5Proxy: proxyText(raw.socks5Proxy, 'socks5'),
+    allowFakeIp,
     // 升级入口：随独立设置文件保存，不给界面改，由部署方在文件里配置。
     // 只保留安全的 https 公网地址，避免导入的设置文件把检查请求导向内网。
-    updateUrl: normalizeSecureUrl(raw.updateUrl),
+    updateUrl: normalizeSecureUrl(raw.updateUrl, { allowFakeIp }),
   }
 }
 

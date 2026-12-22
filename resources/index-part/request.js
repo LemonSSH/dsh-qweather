@@ -7,6 +7,7 @@ import { TTL_MINUTES, USER_AGENT } from './constants.js'
 import { accessToken, forgetToken } from './auth.js'
 import { msg, codeMessage } from './texts.js'
 import { normalizeApiHost } from './url-guard.js'
+import { proxiedFetch } from './proxy.js'
 
 /** 单次 API 响应体上限：防止异常端点用超大响应耗尽内存。 */
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
@@ -20,7 +21,8 @@ function httpMessage(status) {
 }
 
 export async function callApi(state, settings, pathname, params = {}) {
-  const host = normalizeApiHost(settings.apiHost)
+  const allowFakeIp = settings.allowFakeIp !== false
+  const host = normalizeApiHost(settings.apiHost, { allowFakeIp })
   if (!host) throw new QWeatherError(msg('invalidApiHost'), 'INVALID_HOST')
   const url = new URL(`https://${host}${pathname}`)
   for (const [key, value] of Object.entries(params)) {
@@ -30,18 +32,18 @@ export async function callApi(state, settings, pathname, params = {}) {
   const token = await accessToken(state, settings)
   let response
   try {
-    response = await fetch(url, {
+    response = await proxiedFetch(url, settings, {
       headers: {
         authorization: `Bearer ${token}`,
         'accept-encoding': 'gzip',
         'user-agent': USER_AGENT,
       },
       // 不跟随重定向：避免携带 JWT 的请求被转到未经验证的目标。
-      redirect: 'error',
-      signal: AbortSignal.timeout(settings.timeoutMs),
+      timeout: settings.timeoutMs,
+      maxBytes: MAX_RESPONSE_BYTES,
     })
   } catch (error) {
-    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError' || error?.code === 'ETIMEDOUT') {
       throw new QWeatherError(msg('timeout', { timeout: settings.timeoutMs }), 'TIMEOUT')
     }
     throw new QWeatherError(msg('networkFailed', { host, reason: String(error?.message ?? error) }), 'NETWORK')

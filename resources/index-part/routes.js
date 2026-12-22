@@ -8,7 +8,7 @@ import { chmodSync, existsSync } from 'node:fs'
 import { dirname, join as joinPath } from 'node:path'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { QWeatherError, safeErrorText } from './errors.js'
-import { DEFAULTS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, ICON_STYLE_CHOICES, CHIP_MAX_WIDTH_CHOICES, CHIP_FONT_SIZE_CHOICES, CHIP_TEMP_MODE_CHOICES, IP_PROVIDER_CHOICES, localeFileOf } from './constants.js'
+import { DEFAULTS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, ICON_STYLE_CHOICES, CHIP_MAX_WIDTH_CHOICES, CHIP_FONT_SIZE_CHOICES, CHIP_TEMP_MODE_CHOICES, IP_PROVIDER_CHOICES, NETWORK_MODE_CHOICES, PROXY_TYPE_CHOICES, localeFileOf } from './constants.js'
 import {
   readSettings,
   normalizeHost,
@@ -20,6 +20,8 @@ import {
   normalizeIpProvider,
   missingSettings,
 } from './settings.js'
+import { normalizeApiHost } from './url-guard.js'
+import { parseProxyUrl } from './proxy.js'
 import { loadPrivateKey, clearAuth, invalidKeyMessage } from './auth.js'
 import { readStore, writeStore, RESET_VALUES, CREDENTIAL_FIELDS } from './store.js'
 import { exportSettings, importSettings } from './transfer.js'
@@ -66,6 +68,11 @@ const EDITABLE_FIELDS = [
   'chipAlert',
   'chipMaxWidth',
   'chipFontSize',
+  'networkMode',
+  'proxyType',
+  'httpProxy',
+  'socks5Proxy',
+  'allowFakeIp',
 ]
 
 /** 每个可编辑字段的归一化：返回 undefined 表示该值不写入。 */
@@ -92,6 +99,11 @@ const FIELD_NORMALIZERS = {
   chipAlert: (value) => value !== false,
   chipMaxWidth: (value) => normalizeChipMaxWidth(value),
   chipFontSize: (value) => normalizeChoice(value, CHIP_FONT_SIZE_CHOICES, DEFAULTS.chipFontSize),
+  networkMode: (value) => (NETWORK_MODE_CHOICES.includes(value) ? value : DEFAULTS.networkMode),
+  proxyType: (value) => (PROXY_TYPE_CHOICES.includes(value) ? value : DEFAULTS.proxyType),
+  httpProxy: (value) => (typeof value === 'string' ? value.trim() : undefined),
+  socks5Proxy: (value) => (typeof value === 'string' ? value.trim() : undefined),
+  allowFakeIp: (value) => value !== false,
 }
 
 function sendJson(response, status, value) {
@@ -219,6 +231,11 @@ function publicSettings(settings) {
       chipAlert: settings.chipAlert,
       chipMaxWidth: settings.chipMaxWidth,
       chipFontSize: settings.chipFontSize,
+      networkMode: settings.networkMode,
+      proxyType: settings.proxyType,
+      httpProxy: settings.httpProxy,
+      socks5Proxy: settings.socks5Proxy,
+      allowFakeIp: settings.allowFakeIp,
     },
     refreshChoices: REFRESH_CHOICES,
     hourlyChoices: HOURLY_CHOICES,
@@ -229,6 +246,8 @@ function publicSettings(settings) {
     chipFontSizeChoices: CHIP_FONT_SIZE_CHOICES,
     chipTempModeChoices: CHIP_TEMP_MODE_CHOICES,
     ipProviderChoices: IP_PROVIDER_CHOICES,
+    networkModeChoices: NETWORK_MODE_CHOICES,
+    proxyTypeChoices: PROXY_TYPE_CHOICES,
     hasPrivateKey: Boolean(settings.privateKey),
     hasPublicKey: Boolean(settings.publicKey),
   }
@@ -335,6 +354,9 @@ async function resetSettings(hooks = {}) {
 async function saveSettings(patch, hooks = {}) {
   const { state, settings, store } = hooks
   const next = {}
+  const allowFakeIp = Object.prototype.hasOwnProperty.call(patch, 'allowFakeIp')
+    ? patch.allowFakeIp !== false
+    : settings.allowFakeIp !== false
   for (const field of EDITABLE_FIELDS) {
     if (!Object.prototype.hasOwnProperty.call(patch, field)) continue
     const normalize = FIELD_NORMALIZERS[field] ?? ((value) => (typeof value === 'string' ? value : undefined))
@@ -342,8 +364,20 @@ async function saveSettings(patch, hooks = {}) {
     if (value !== undefined) next[field] = value
   }
   // 用户填了 apiHost 但归一化后为空，说明是内网/非法地址，明确报错而不是静默吞掉。
-  if (Object.prototype.hasOwnProperty.call(patch, 'apiHost') && patch.apiHost && !next.apiHost) {
+  if (Object.prototype.hasOwnProperty.call(patch, 'apiHost') && patch.apiHost && !normalizeApiHost(patch.apiHost, { allowFakeIp })) {
     return { ok: false, error: msg('invalidApiHost') }
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'apiHost')) {
+    next.apiHost = normalizeApiHost(patch.apiHost, { allowFakeIp })
+  }
+  // 关闭 fakeIP 时，已配置的 fake-ip 地址也必须失效，避免留下绕过校验的入口。
+  if (!allowFakeIp && !next.apiHost && settings.apiHost && !normalizeApiHost(settings.apiHost, { allowFakeIp: false })) {
+    return { ok: false, error: msg('invalidApiHost') }
+  }
+  for (const [field, kind] of [['httpProxy', 'http'], ['socks5Proxy', 'socks5']]) {
+    if (next[field] && !parseProxyUrl(next[field], kind)) {
+      return { ok: false, error: msg('invalidProxy') }
+    }
   }
   if (!Object.keys(next).length) return { ok: false, error: msg('nothingToSave') }
   // 先验证密钥能被解析，免得存进去却签不了名。

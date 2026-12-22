@@ -119,11 +119,12 @@ export async function importSettings(body, hooks = {}) {
   for (const name of STORE_KEYS) {
     if (Object.prototype.hasOwnProperty.call(data, name)) restored[name] = data[name]
   }
-  if (restored.apiHost && !normalizeHost(restored.apiHost)) {
+  const allowFakeIp = restored.allowFakeIp !== false
+  if (restored.apiHost && !normalizeHost(restored.apiHost, { allowFakeIp })) {
     return { ok: false, error: msg('invalidApiHost') }
   }
-  restored.apiHost = normalizeHost(restored.apiHost)
-  restored.updateUrl = normalizeSecureUrl(restored.updateUrl)
+  restored.apiHost = normalizeHost(restored.apiHost, { allowFakeIp })
+  restored.updateUrl = normalizeSecureUrl(restored.updateUrl, { allowFakeIp })
   if (store?.path) {
     try {
       writeStore(store.path, restored)

@@ -8,6 +8,7 @@ import { cachedRequest, ttlFor, callApi } from './request.js'
 import { asText } from './settings.js'
 import { msg } from './texts.js'
 import { fetchDirect } from './direct-fetch.js'
+import { proxiedFetch } from './proxy.js'
 
 const COORDINATES = /^\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/
 
@@ -106,16 +107,23 @@ function matchesFamily(ip, family) {
 
 async function geoIpLookup(state, settings, family) {
   const provider = typeof settings?.ipProvider === 'string' ? settings.ipProvider : 'auto'
-  const key = `geoip:${provider}:${family}`
+  const networkMode = settings?.networkMode === 'system' || settings?.networkMode === 'custom' ? settings.networkMode : 'none'
+  const key = `geoip:${provider}:${family}:${networkMode}`
   const hit = state.cache.get(key)
   if (hit && hit.expiresAt > Date.now()) return hit.value
   for (const endpoint of GEOIP_ENDPOINTS) {
     if (provider !== 'auto' && endpoint.id !== provider) continue
     if (!endpoint.families.includes(family)) continue
     try {
-      // 查自身公网 IP 必须直连：全局 fetch 可能被 NODE_USE_ENV_PROXY 走系统代理，
-      // 那样拿到的是代理出口地址，既不是本机 IP 又把查询暴露给代理。
-      const response = await fetchDirect(endpoint.url, { timeout: GEOIP_TIMEOUT_MS })
+      // 未启用代理时强制直连：全局 fetch 可能被 NODE_USE_ENV_PROXY 走系统代理，
+      // 那样拿到的是代理出口地址。用户显式选用系统/自定义代理时，才按网络设置走代理。
+      const response = networkMode === 'none'
+        ? await fetchDirect(endpoint.url, { timeout: GEOIP_TIMEOUT_MS })
+        : await proxiedFetch(endpoint.url, settings, {
+          headers: { accept: 'application/json' },
+          timeout: GEOIP_TIMEOUT_MS,
+          maxBytes: 64 * 1024,
+        })
       if (!response.ok) continue
       const picked = endpoint.pick(await response.json())
       if (!picked || !matchesFamily(picked.ip, family)) continue

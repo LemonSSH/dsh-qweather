@@ -1,6 +1,6 @@
 /**
  * dsh-qweather Web UI 模块：设置窗（shell.overlay，独立于天气小窗）。
- * 六个选项卡：显示 / 胶囊 / 位置 / 凭据 / 维护 / 关于。保存写回 Host 的独立设置文件，
+ * 七个选项卡：显示 / 胶囊 / 位置 / 网络 / 凭据 / 维护 / 关于。保存写回 Host 的独立设置文件，
  * 界面不回读私钥；维护页显示保护状态，并可打开配置目录、导入 / 导出设置、清缓存与二次确认重置。
  * 「胶囊」页可逐项开关胶囊上的图标 / 地区 / 温度 / 湿度 / AQI / 预警，并调整最大宽度与字号。
  */
@@ -45,6 +45,11 @@ window.__ModuleLoader__.load({
         chipMaxWidth: 0,
         chipFontSize: 12,
         range: '',
+        networkMode: 'none',
+        proxyType: 'http',
+        httpProxy: '',
+        socks5Proxy: '',
+        allowFakeIp: true,
       }
 
       /** POST 到同源路由并读回 JSON；始终带 JSON 头以满足 Host 的 CSRF 校验。 */
@@ -559,6 +564,7 @@ window.__ModuleLoader__.load({
               tab('display', T.tabDisplay),
               tab('chip', T.tabChip),
               tab('location', T.tabLocation),
+              tab('network', T.tabNetwork),
               tab('credentials', T.tabCredentials),
               tab('maintenance', T.tabMaintenance),
               tab('about', T.tabAbout),
@@ -810,6 +816,45 @@ window.__ModuleLoader__.load({
                         T.relocate,
                       ),
                     ),
+                  )
+                : null,
+
+              fields && state.tab === 'network'
+                ? h(
+                    'div',
+                    { className: 'qw-form' },
+                    h('div', { className: 'qw-note' }, T.networkHint),
+                    selectField(
+                      'networkMode',
+                      T.networkMode,
+                      T.networkModeHint,
+                      [
+                        { value: 'none', label: T.networkNone },
+                        { value: 'system', label: T.networkSystem },
+                        { value: 'custom', label: T.networkCustom },
+                      ],
+                      'none',
+                    ),
+                    fields.networkMode === 'custom'
+                      ? h(
+                          'div',
+                          { style: { display: 'grid', gap: '8px' } },
+                          selectField(
+                            'proxyType',
+                            T.proxyType,
+                            T.proxyTypeHint,
+                            [
+                              { value: 'http', label: T.proxyHttp },
+                              { value: 'socks5', label: T.proxySocks5 },
+                            ],
+                            'http',
+                          ),
+                          field('httpProxy', T.httpProxy, T.httpProxyHint, { placeholder: 'http://127.0.0.1:7890' }),
+                          field('socks5Proxy', T.socks5Proxy, T.socks5ProxyHint, { placeholder: 'socks5://127.0.0.1:1080' }),
+                        )
+                      : null,
+                    h('div', { className: 'qw-note', style: { marginTop: '10px' } }, T.networkSecurity),
+                    toggleField('allowFakeIp', T.allowFakeIp, T.allowFakeIpHint, true),
                   )
                 : null,
 

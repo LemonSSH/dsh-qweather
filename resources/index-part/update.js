@@ -8,6 +8,7 @@ import {
   PLUGIN_VERSION, UPDATE_URL, UPDATE_TTL_MS, UPDATE_TIMEOUT_MS, USER_AGENT,
 } from './constants.js'
 import { normalizeSecureUrl } from './url-guard.js'
+import { proxiedFetch } from './proxy.js'
 
 /** version.json 响应体上限：避免异常端点返回超大文本。 */
 const MAX_UPDATE_BYTES = 128 * 1024
@@ -92,9 +93,10 @@ function latestResult({ latestVersion = '', url = '', notes = '', unreachable = 
   }
 }
 
-export async function checkUpdate(state, settings, fetchImpl = fetch) {
+export async function checkUpdate(state, settings, fetchImpl = null) {
   // 双重校验：设置读取时已归一化，这里再兜一次，阻止内网 / 非 https 地址。
-  const configured = normalizeSecureUrl(settings?.updateUrl || UPDATE_URL)
+  const allowFakeIp = settings?.allowFakeIp !== false
+  const configured = normalizeSecureUrl(settings?.updateUrl || UPDATE_URL, { allowFakeIp })
   const cacheKey = `update:${configured}`
   const hit = state?.cache?.get(cacheKey)
   if (hit && hit.expiresAt > Date.now()) return hit.value
@@ -109,11 +111,14 @@ export async function checkUpdate(state, settings, fetchImpl = fetch) {
   let document = null
   for (const candidate of updateCandidates(configured)) {
     try {
-      const response = await fetchImpl(candidate, {
-        headers: { accept: 'application/json, text/plain', 'user-agent': USER_AGENT },
-        redirect: 'error',
-        signal: AbortSignal.timeout(UPDATE_TIMEOUT_MS),
-      })
+      const headers = { accept: 'application/json, text/plain', 'user-agent': USER_AGENT }
+      const response = fetchImpl
+        ? await fetchImpl(candidate, { headers, redirect: 'error', signal: AbortSignal.timeout(UPDATE_TIMEOUT_MS) })
+        : await proxiedFetch(candidate, settings, {
+          headers,
+          timeout: UPDATE_TIMEOUT_MS,
+          maxBytes: MAX_UPDATE_BYTES,
+        })
       if (!response.ok) continue
       const body = await response.text()
       if (Buffer.byteLength(body, 'utf8') > MAX_UPDATE_BYTES) continue

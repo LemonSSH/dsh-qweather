@@ -3,9 +3,9 @@
  *
  * 插件会携带 JWT 访问 API Host，也会按配置地址检查在线升级；如果这些地址能被
  * 填成本机 / 内网 / 元数据地址，就会变成凭据外泄或 SSRF。所有对外目标统一在这里
- * 校验：接受公网域名 / 公网 IPv4，以及代理 TUN 常用的 fake-ip 虚拟地址段；
- * 拒绝路径注入、用户信息、环回 / 链路本地（云元数据）/ 组播保留地址与
- * .local/.internal 等内部后缀。
+ * 校验：接受公网域名 / 公网 IPv4；设置里勾选「允许 fakeIP」时，额外放行代理 TUN
+ * 常用的 fake-ip 虚拟地址段。始终拒绝路径注入、用户信息、环回 / 链路本地
+ *（云元数据）/ 组播保留地址与 .local/.internal 等内部后缀。
  */
 const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 const IPV4 = /^(?:\d{1,3}\.){3}\d{1,3}$/
@@ -28,22 +28,25 @@ function isFakeIpv4([a, b]) {
   )
 }
 
-function isBlockedIpv4(ip) {
-  const parts = ip.split('.').map(Number)
-  if (parts.some((part) => part > 255)) return true
-  const [a, b] = parts
+function isAlwaysBlockedIpv4([a, b]) {
   // 环回、链路本地（含 169.254.169.254 云元数据）、组播与保留地址始终拒绝。
-  if (a === 0 || a === 127 || (a === 169 && b === 254) || a >= 224) return true
-  return !isFakeIpv4(parts)
+  return a === 0 || a === 127 || (a === 169 && b === 254) || a >= 224
 }
 
-/** 判断主机名是否指向本机 / 内网；域名语法非法时也判为不可用。 */
-export function isBlockedHostname(hostname) {
+/**
+ * 判断主机名是否指向本机 / 内网；域名语法非法时也判为不可用。
+ * allowFakeIp 为真时放行常见 fake-ip 段（由设置里的「允许 fakeIP」控制，默认关闭以保证安全）。
+ */
+export function isBlockedHostname(hostname, { allowFakeIp = false } = {}) {
   const host = String(hostname ?? '').trim().toLowerCase().replace(/\.$/, '')
   if (!host || host.length > 253) return true
   // IPv6 字面量（含 [::1]、[::ffff:127.0.0.1]）一律不接受。
   if (host.startsWith('[') || host.includes(':')) return true
-  if (IPV4.test(host)) return isBlockedIpv4(host)
+  if (IPV4.test(host)) {
+    const parts = host.split('.').map(Number)
+    if (parts.some((part) => part > 255)) return true
+    return isAlwaysBlockedIpv4(parts) || !(allowFakeIp && isFakeIpv4(parts))
+  }
   const labels = host.split('.')
   if (labels.length < 2) return true
   if (!labels.every((label) => HOST_LABEL.test(label))) return true
@@ -59,7 +62,7 @@ export function isBlockedHostname(hostname) {
  * 校验 API Host（可带端口，不带协议 / 路径 / 查询 / 用户信息）。
  * 合法返回小写 `host[:port]`，不合法返回 ''（由 missingSettings 视为未配置）。
  */
-export function normalizeApiHost(value) {
+export function normalizeApiHost(value, options = {}) {
   const text = String(value ?? '')
     .trim()
     .replace(/^https?:\/\//i, '')
@@ -75,12 +78,12 @@ export function normalizeApiHost(value) {
     const portNumber = Number(port)
     if (portNumber < 1 || portNumber > 65535) return ''
   }
-  if (isBlockedHostname(hostname)) return ''
+  if (isBlockedHostname(hostname, options)) return ''
   return `${hostname.toLowerCase()}${port ? `:${port}` : ''}`
 }
 
 /** 校验对外 URL：默认只允许 https，可选 allowHttp 供显示层外链使用。 */
-export function normalizeSecureUrl(value, { allowHttp = false } = {}) {
+export function normalizeSecureUrl(value, { allowHttp = false, allowFakeIp = false } = {}) {
   const text = String(value ?? '').trim()
   if (!text || text.length > 2048) return ''
   let parsed
@@ -93,11 +96,11 @@ export function normalizeSecureUrl(value, { allowHttp = false } = {}) {
     return ''
   }
   if (parsed.username || parsed.password) return ''
-  if (isBlockedHostname(parsed.hostname)) return ''
+  if (isBlockedHostname(parsed.hostname, { allowFakeIp })) return ''
   return parsed.href
 }
 
 /** 界面里可点击的外链（如升级检查返回的 release 页面）也必须通过同样的校验。 */
-export function isSafeExternalUrl(value) {
-  return Boolean(normalizeSecureUrl(value))
+export function isSafeExternalUrl(value, options = {}) {
+  return Boolean(normalizeSecureUrl(value, options))
 }

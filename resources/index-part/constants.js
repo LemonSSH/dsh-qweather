@@ -83,6 +83,13 @@ export const DEFAULTS = {
   chipFontSize: 12,
   tokenTtlSeconds: 900,
   timeoutMs: 12_000,
+  // 网络连接方式：none 直连 / system 系统代理 / custom 自定义代理；默认直连最安全。
+  networkMode: 'none',
+  proxyType: 'http',
+  httpProxy: '',
+  socks5Proxy: '',
+  // 网络安全：允许代理 TUN 常用的 fake-ip 虚拟地址段，默认允许。
+  allowFakeIp: true,
 }
 
 /** 所有对外 HTTP（天气、GeoIP、更新检查）共用的标识。 */
@@ -105,6 +112,10 @@ export const ICON_STYLE_CHOICES = ['line', 'filled', 'duotone', 'mono']
 
 /** IP 地址查询提供商：auto 表示沿用原来的自动回退顺序。 */
 export const IP_PROVIDER_CHOICES = ['auto', 'myip', 'ipinfo', 'ipapi', 'ipapi-co']
+
+/** 网络连接方式与自定义代理类型。 */
+export const NETWORK_MODE_CHOICES = ['none', 'system', 'custom']
+export const PROXY_TYPE_CHOICES = ['http', 'socks5']
 
 /** 定位结果与手动位置相差超过这个距离（公里）就提示用户选择。 */
 export const LOCATION_MISMATCH_KM = 15

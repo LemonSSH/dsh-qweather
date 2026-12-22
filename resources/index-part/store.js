@@ -57,6 +57,11 @@ export const CREDENTIAL_FIELDS = [
   'lang',
   'tokenTtlSeconds',
   'timeoutMs',
+  'networkMode',
+  'proxyType',
+  'httpProxy',
+  'socks5Proxy',
+  'allowFakeIp',
 ]
 
 /** 「重置设置」写回的显式默认值：凭据清空，其余回到出厂。 */
@@ -91,6 +96,11 @@ export const RESET_VALUES = {
   chipAlert: DEFAULTS.chipAlert,
   chipMaxWidth: DEFAULTS.chipMaxWidth,
   chipFontSize: DEFAULTS.chipFontSize,
+  networkMode: DEFAULTS.networkMode,
+  proxyType: DEFAULTS.proxyType,
+  httpProxy: DEFAULTS.httpProxy,
+  socks5Proxy: DEFAULTS.socks5Proxy,
+  allowFakeIp: DEFAULTS.allowFakeIp,
 }
 
 export const STORE_KEYS = [
@@ -127,6 +137,11 @@ export const STORE_KEYS = [
   'tokenTtlSeconds',
   'timeoutMs',
   'updateUrl',
+  'networkMode',
+  'proxyType',
+  'httpProxy',
+  'socks5Proxy',
+  'allowFakeIp',
 ]
 
 /** 受保护正文的表头（只有插件解开后才会看到这几行）。 */
