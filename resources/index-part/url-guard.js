@@ -33,9 +33,37 @@ function isAlwaysBlockedIpv4([a, b]) {
   return a === 0 || a === 127 || (a === 169 && b === 254) || a >= 224
 }
 
+/** 私网 / 共享地址段：域名解析结果落到这些地址时同样视为内网目标。 */
+function isPrivateIpv4([a, b, c]) {
+  return (
+    a === 10 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113)
+  )
+}
+
+/**
+ * DNS 解析结果的 IP 校验：公网 IPv4 放行，内网 / 环回 / 保留地址拒绝；
+ * fake-ip 段仅在用户开启「允许 fakeIP」时放行。IPv6 与非法字面量一律拒绝。
+ * 与 isBlockedHostname 不同，这里是给解析出的 IP 用的，不禁止公网 IP 字面量。
+ */
+export function isUnsafeResolvedIp(address, { allowFakeIp = false } = {}) {
+  const host = String(address ?? '').trim().toLowerCase()
+  if (!IPV4.test(host)) return true
+  const parts = host.split('.').map(Number)
+  if (parts.some((part) => part > 255) || isAlwaysBlockedIpv4(parts)) return true
+  if (!isPrivateIpv4(parts)) return false
+  return !(allowFakeIp && isFakeIpv4(parts))
+}
+
 /**
  * 判断主机名是否指向本机 / 内网；域名语法非法时也判为不可用。
- * allowFakeIp 为真时放行常见 fake-ip 段（由设置里的「允许 fakeIP」控制，默认关闭以保证安全）。
+ * allowFakeIp 为真时放行常见 fake-ip 段（由设置里的「允许 fakeIP」控制，默认开启）。
  */
 export function isBlockedHostname(hostname, { allowFakeIp = false } = {}) {
   const host = String(hostname ?? '').trim().toLowerCase().replace(/\.$/, '')

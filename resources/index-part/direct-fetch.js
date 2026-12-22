@@ -6,7 +6,6 @@
  * 走代理得到的是代理出口地址，不是本机的 IPv6/IPv4，也会把请求交给第三方代理。
  * http/https.request 不读取这些环境变量；agent:false 明确不复用任何连接池。
  */
-import http from 'node:http'
 import https from 'node:https'
 import { USER_AGENT } from './constants.js'
 

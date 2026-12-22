@@ -15,9 +15,10 @@ import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
 import tls from 'node:tls'
+import { lookup as dnsLookup } from 'node:dns'
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib'
 import { USER_AGENT } from './constants.js'
-import { isBlockedHostname } from './url-guard.js'
+import { isBlockedHostname, isUnsafeResolvedIp } from './url-guard.js'
 
 export const NETWORK_MODES = ['none', 'system', 'custom']
 export const PROXY_TYPES = ['http', 'socks5']
@@ -370,20 +371,44 @@ export async function openChannel(proxy, target, timeout) {
 function decodeBody(buffer, encoding, maxBytes) {
   const enc = String(encoding ?? '').toLowerCase().trim()
   let decoded = buffer
-  if (enc.includes('gzip')) decoded = gunzipSync(buffer)
-  else if (enc.includes('deflate')) decoded = inflateSync(buffer)
-  else if (enc.includes('br')) decoded = brotliDecompressSync(buffer)
+  // maxOutputLength 限制解压后字节数，避免小压缩输入展开成超大响应耗尽内存。
+  const limit = { maxOutputLength: maxBytes }
+  if (enc.includes('gzip')) decoded = gunzipSync(buffer, limit)
+  else if (enc.includes('deflate')) decoded = inflateSync(buffer, limit)
+  else if (enc.includes('br')) decoded = brotliDecompressSync(buffer, limit)
   if (decoded.length > maxBytes) throw new Error('response too large')
   return decoded.toString('utf8')
+}
+
+/**
+ * 直连时的 DNS 解析回调：对每个解析出的 IP 再做一次 SSRF 校验，并把连接固定到已校验的地址，
+ * 防止域名在校验后重新解析到 127.0.0.1 / 169.254.169.254 等内网地址（DNS rebinding）。
+ */
+function safeLookup(allowFakeIp) {
+  return (hostname, options, callback) => {
+    const opts = typeof options === 'object' && options ? options : { family: options }
+    dnsLookup(hostname, { ...opts, all: true }, (error, addresses) => {
+      if (error) return callback(error)
+      const safe = addresses.filter(({ address }) => !isUnsafeResolvedIp(address, { allowFakeIp }))
+      if (!safe.length) return callback(new Error('blocked request target'))
+      if (opts.all) return callback(null, safe)
+      return callback(null, safe[0].address, safe[0].family)
+    })
+  }
 }
 
 /**
  * 发一次 GET：channel 为 null 时直接发起 https/http 请求（agent:false），
  * 否则在已建立的 CONNECT / SOCKS5 / TLS 通道上发送明文 HTTP 报文。
  */
-export function sendRequest(channel, target, { headers = {}, timeout = 12_000, maxBytes = 2 * 1024 * 1024 } = {}) {
+export function sendRequest(channel, target, { headers = {}, timeout = 12_000, maxBytes = 2 * 1024 * 1024, allowFakeIp = false } = {}) {
   return new Promise((resolve, reject) => {
     const direct = !channel
+    // 数字 IP 会跳过 DNS 回调，这里兜底校验字面量目标（域名由 safeLookup 校验解析结果）。
+    if (direct && isBlockedHostname(target.hostname, { allowFakeIp })) {
+      reject(networkError('EBADURL', 'blocked request target'))
+      return
+    }
     const transport = direct ? (target.protocol === 'https:' ? https : http) : http
     const options = {
       host: target.hostname,
@@ -399,7 +424,11 @@ export function sendRequest(channel, target, { headers = {}, timeout = 12_000, m
       agent: false,
       timeout,
     }
-    if (!direct) options.createConnection = () => channel
+    if (!direct) {
+      options.createConnection = () => channel
+      // createConnection 只在未指定 agent 时生效；agent:false 会让 Node 忽略它并直连目标。
+      delete options.agent
+    } else options.lookup = safeLookup(allowFakeIp)
     const request = transport.request(options, (response) => {
       const chunks = []
       let bytes = 0
@@ -464,7 +493,7 @@ export async function proxiedFetch(url, settings, options = {}) {
   }
   const proxy = resolveProxy(settings, target)
   if (!proxy) {
-    return sendRequest(null, target, { headers, timeout, maxBytes })
+    return sendRequest(null, target, { headers, timeout, maxBytes, allowFakeIp: settings?.allowFakeIp !== false })
   }
   const channel = await openChannel(proxy, target, timeout)
   return sendRequest(channel, target, { headers, timeout, maxBytes })

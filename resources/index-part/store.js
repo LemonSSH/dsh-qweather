@@ -68,49 +68,6 @@ export const CREDENTIAL_FIELDS = [
   'allowFakeIp',
 ]
 
-/** 「重置设置」写回的显式默认值：凭据清空，其余回到出厂。 */
-export const RESET_VALUES = {
-  apiHost: '',
-  projectId: '',
-  keyId: '',
-  developerId: '',
-  privateKey: '',
-  privateKeyPath: '',
-  privateKeyName: '',
-  publicKey: '',
-  publicKeyName: '',
-  location: '',
-  range: '',
-  lang: DEFAULTS.lang,
-  tempUnit: DEFAULTS.tempUnit,
-  iconStyle: DEFAULTS.iconStyle,
-  cacheMinutes: DEFAULTS.cacheMinutes,
-  refreshMinutes: DEFAULTS.refreshMinutes,
-  hourlyHours: DEFAULTS.hourlyHours,
-  dailyDays: DEFAULTS.dailyDays,
-  autoLocate: DEFAULTS.autoLocate,
-  ipProvider: DEFAULTS.ipProvider,
-  dayNightDetail: DEFAULTS.dayNightDetail,
-  chipIcon: DEFAULTS.chipIcon,
-  chipPlace: DEFAULTS.chipPlace,
-  chipTemp: DEFAULTS.chipTemp,
-  chipTempMode: DEFAULTS.chipTempMode,
-  chipHumidity: DEFAULTS.chipHumidity,
-  chipAqi: DEFAULTS.chipAqi,
-  chipAlert: DEFAULTS.chipAlert,
-  chipMaxWidth: DEFAULTS.chipMaxWidth,
-  chipFontSize: DEFAULTS.chipFontSize,
-  networkMode: DEFAULTS.networkMode,
-  proxyType: DEFAULTS.proxyType,
-  httpProxy: DEFAULTS.httpProxy,
-  socks5Proxy: DEFAULTS.socks5Proxy,
-  httpProxyUsername: DEFAULTS.httpProxyUsername,
-  httpProxyPassword: DEFAULTS.httpProxyPassword,
-  socks5ProxyUsername: DEFAULTS.socks5ProxyUsername,
-  socks5ProxyPassword: DEFAULTS.socks5ProxyPassword,
-  allowFakeIp: DEFAULTS.allowFakeIp,
-}
-
 export const STORE_KEYS = [
   'apiHost',
   'projectId',
@@ -155,6 +112,9 @@ export const STORE_KEYS = [
   'socks5ProxyPassword',
   'allowFakeIp',
 ]
+
+/** 「重置设置」写回的显式默认值：所有字段回到出厂值，凭据及自定义覆盖（含 updateUrl）清空。 */
+export const RESET_VALUES = Object.fromEntries(STORE_KEYS.map((key) => [key, DEFAULTS[key] ?? '']))
 
 /** 受保护正文的表头（只有插件解开后才会看到这几行）。 */
 const STORE_HEADER = [

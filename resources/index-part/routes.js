@@ -11,7 +11,6 @@ import { QWeatherError, safeErrorText } from './errors.js'
 import { DEFAULTS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, ICON_STYLE_CHOICES, CHIP_MAX_WIDTH_CHOICES, CHIP_FONT_SIZE_CHOICES, CHIP_TEMP_MODE_CHOICES, IP_PROVIDER_CHOICES, NETWORK_MODE_CHOICES, PROXY_TYPE_CHOICES, localeFileOf } from './constants.js'
 import {
   readSettings,
-  normalizeHost,
   normalizeRefreshMinutes,
   normalizeChoice,
   normalizeIconStyle,
@@ -23,7 +22,7 @@ import {
 import { normalizeApiHost } from './url-guard.js'
 import { cleanProxyUrl, MAX_AUTH_LENGTH } from './proxy.js'
 import { loadPrivateKey, clearAuth, invalidKeyMessage } from './auth.js'
-import { readStore, writeStore, RESET_VALUES, CREDENTIAL_FIELDS } from './store.js'
+import { readStore, writeStore, STORE_KEYS, RESET_VALUES, CREDENTIAL_FIELDS } from './store.js'
 import { exportSettings, importSettings } from './transfer.js'
 import { cachedRequest } from './request.js'
 import { buildSummary } from './summary.js'
@@ -38,46 +37,12 @@ const ORIGIN = 'http://127.0.0.1'
 const GENERATED_PRIVATE_FILE = 'ed25519-private.pem'
 const GENERATED_PUBLIC_FILE = 'ed25519-public.pem'
 
-const EDITABLE_FIELDS = [
-  'apiHost',
-  'projectId',
-  'keyId',
-  'developerId',
-  'privateKey',
-  'privateKeyPath',
-  'privateKeyName',
-  'location',
-  'lang',
-  'tempUnit',
-  'iconStyle',
-  'cacheMinutes',
-  'refreshMinutes',
-  'publicKey',
-  'publicKeyName',
-  'autoLocate',
-  'ipProvider',
-  'dayNightDetail',
-  'hourlyHours',
-  'dailyDays',
-  'chipIcon',
-  'chipPlace',
-  'chipTemp',
-  'chipTempMode',
-  'chipHumidity',
-  'chipAqi',
-  'chipAlert',
-  'chipMaxWidth',
-  'chipFontSize',
-  'networkMode',
-  'proxyType',
-  'httpProxy',
-  'socks5Proxy',
-  'httpProxyUsername',
-  'httpProxyPassword',
-  'socks5ProxyUsername',
-  'socks5ProxyPassword',
-  'allowFakeIp',
-]
+/** 由部署/运行时控制、不接受 Web UI 编辑的字段。 */
+const NON_EDITABLE_FIELDS = new Set(['range', 'tokenTtlSeconds', 'timeoutMs', 'updateUrl'])
+const EDITABLE_FIELDS = STORE_KEYS.filter((field) => !NON_EDITABLE_FIELDS.has(field))
+/** 回传给 Web UI 的字段：排除私钥与代理密码，密码只给布尔状态。 */
+const SECRET_FIELDS = new Set(['privateKey', 'publicKey', 'httpProxyPassword', 'socks5ProxyPassword'])
+const PUBLIC_FIELDS = EDITABLE_FIELDS.filter((field) => !SECRET_FIELDS.has(field))
 
 /** 每个可编辑字段的归一化：返回 undefined 表示该值不写入。 */
 const FIELD_NORMALIZERS = {
@@ -93,7 +58,6 @@ const FIELD_NORMALIZERS = {
   dailyDays: (value) => normalizeChoice(value, DAILY_CHOICES, DEFAULTS.dailyDays),
   tempUnit: (value) => (value === 'f' ? 'f' : DEFAULTS.tempUnit),
   iconStyle: (value) => normalizeIconStyle(value),
-  apiHost: (value) => (typeof value === 'string' ? normalizeHost(value) : undefined),
   chipIcon: (value) => value !== false,
   chipPlace: (value) => value !== false,
   chipTemp: (value) => value !== false,
@@ -161,21 +125,24 @@ function isTrustedWriteRequest(request) {
 
 function readJsonBody(request, limit = 262_144) {
   return new Promise((resolve, reject) => {
-    let body = ''
+    const chunks = []
+    let bytes = 0
     let settled = false
-    request.setEncoding('utf8')
     request.on('data', (chunk) => {
       if (settled) return
-      body += chunk
-      if (body.length > limit) {
+      bytes += chunk.length
+      if (bytes > limit) {
         settled = true
         reject(new QWeatherError(msg('bodyTooLarge'), 'BODY_TOO_LARGE'))
         request.destroy()
+        return
       }
+      chunks.push(chunk)
     })
     request.on('end', () => {
       if (settled) return
       settled = true
+      const body = Buffer.concat(chunks).toString('utf8')
       if (!body.trim()) return resolve({})
       try {
         const parsed = JSON.parse(body)
@@ -205,51 +172,17 @@ function familyParam(url) {
 
 function publicSettings(settings) {
   const missing = missingSettings(settings)
+  const fields = Object.fromEntries(PUBLIC_FIELDS.map((field) => [field, settings[field]]))
+  fields.apiLang = settings.apiLang
+  // 密码只保留「是否已设置」的状态，不回传给 Web UI（与私钥同一口径）。
+  fields.hasHttpProxyPassword = Boolean(settings.httpProxyPassword)
+  fields.hasSocks5ProxyPassword = Boolean(settings.socks5ProxyPassword)
   return {
     ok: true,
     configured: missing.length === 0,
     hasLocation: Boolean(settings.location),
     missing,
-    fields: {
-      apiHost: settings.apiHost,
-      projectId: settings.projectId,
-      keyId: settings.keyId,
-      developerId: settings.developerId,
-      privateKeyPath: settings.privateKeyPath,
-      privateKeyName: settings.privateKeyName,
-      publicKeyName: settings.publicKeyName,
-      location: settings.location,
-      lang: settings.lang,
-      tempUnit: settings.tempUnit,
-      iconStyle: settings.iconStyle,
-      apiLang: settings.apiLang,
-      cacheMinutes: settings.cacheMinutes,
-      refreshMinutes: settings.refreshMinutes,
-      autoLocate: settings.autoLocate,
-      ipProvider: settings.ipProvider,
-      dayNightDetail: settings.dayNightDetail,
-      hourlyHours: settings.hourlyHours,
-      dailyDays: settings.dailyDays,
-      chipIcon: settings.chipIcon,
-      chipPlace: settings.chipPlace,
-      chipTemp: settings.chipTemp,
-      chipTempMode: settings.chipTempMode,
-      chipHumidity: settings.chipHumidity,
-      chipAqi: settings.chipAqi,
-      chipAlert: settings.chipAlert,
-      chipMaxWidth: settings.chipMaxWidth,
-      chipFontSize: settings.chipFontSize,
-      networkMode: settings.networkMode,
-      proxyType: settings.proxyType,
-      httpProxy: settings.httpProxy,
-      socks5Proxy: settings.socks5Proxy,
-      httpProxyUsername: settings.httpProxyUsername,
-      socks5ProxyUsername: settings.socks5ProxyUsername,
-      // 密码只保留「是否已设置」的状态，不回传给 Web UI（与私钥同一口径）。
-      hasHttpProxyPassword: Boolean(settings.httpProxyPassword),
-      hasSocks5ProxyPassword: Boolean(settings.socks5ProxyPassword),
-      allowFakeIp: settings.allowFakeIp,
-    },
+    fields,
     refreshChoices: REFRESH_CHOICES,
     hourlyChoices: HOURLY_CHOICES,
     dailyChoices: DAILY_CHOICES,
@@ -459,9 +392,9 @@ async function generateKeyPair(overwrite, hooks = {}, filesOnly = false) {
   // 先落文件再写设置：设置里存的是 PEM 全文，文件只是留档与上传公钥用。
   try {
     await writeFile(privatePath, material.privateKey, { encoding: 'utf8', mode: 0o600 })
-    await writeFile(publicPath, material.publicKey, { encoding: 'utf8', mode: 0o644 })
-    // 覆盖已有文件时 writeFile 的 mode 不会生效，显式收紧私钥权限。
+    // 覆盖已有文件时 writeFile 的 mode 不会生效，先于其他文件写入收紧私钥权限。
     if (process.platform !== 'win32') chmodSync(privatePath, 0o600)
+    await writeFile(publicPath, material.publicKey, { encoding: 'utf8', mode: 0o644 })
   } catch (error) {
     return { ok: false, error: msg('keyWriteFailed', { reason: safeErrorText(error) }) }
   }
