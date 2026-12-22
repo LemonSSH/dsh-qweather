@@ -1,6 +1,6 @@
 {
   "name": "@LemonSSH/dsh-qweather",
-  "version": "0.0.25+261221",
+  "version": "0.1.0+261222",
   "private": true,
   "author": "LemonSSH",
   "license": "MIT",

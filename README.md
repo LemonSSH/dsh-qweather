@@ -1,6 +1,6 @@
 # dsh-qweather · 和风天气 DSH 插件
 
-![version](https://img.shields.io/badge/version-0.0.25.261221-4c6ef5)
+![version](https://img.shields.io/badge/version-0.1.0.261222-4c6ef5)
 ![license](https://img.shields.io/badge/license-MIT-2f9e44)
 ![platform](https://img.shields.io/badge/platform-DeepSeek%20Harness%20(Web)-6c757d)
 ![auth](https://img.shields.io/badge/auth-JWT%20Ed25519%20(EdDSA)-2f9e44)
@@ -217,7 +217,7 @@ node test/smoke.mjs
 
 ## 版本与发布约定
 
-版本号四处同源：`package.json` 的 `version`（`0.0.25+261221` 显示为 `0.0.25.261221`）、`client.meta.js` 的 `PLUGIN_VERSION`、入口 `client-ui.js` 的 `CHUNKS_REV`、Host `resources/index-part/constants.js` 的 `PLUGIN_VERSION`，一致性由 `test/client-harness.mjs` 校验；顶部徽章 `badge/version-<显示版本>` 也随版本一起改。在线升级比较只看前三段语义版本，`+构建号` 与显示用的第四段不参与比较，因此 `0.0.25+261221` 与 `0.0.25.261221` 视为同一版。
+版本号四处同源：`package.json` 的 `version`（`0.1.0+261222` 显示为 `0.1.0.261222`）、`client.meta.js` 的 `PLUGIN_VERSION`、入口 `client-ui.js` 的 `CHUNKS_REV`、Host `resources/index-part/constants.js` 的 `PLUGIN_VERSION`，一致性由 `test/client-harness.mjs` 校验；顶部徽章 `badge/version-<显示版本>` 也随版本一起改。在线升级比较只看前三段语义版本，`+构建号` 与显示用的第四段不参与比较，因此 `0.1.0+261222` 与 `0.1.0.261222` 视为同一版。
 
 - 版本号**只在发版时由维护者手动修改**；日常改动（界面调整、归因位置、文案与样式增删）不自动 bump，改完直接跑 `node test/smoke.mjs` 与 `node test/client-harness.mjs`；
 - 只希望浏览器重新拉取 `client.*.js` 分片时，touch 入口 `client-ui.js` 的 mtime 即可——分块 URL 的 revision 跟随入口文件的 mtime/大小，无须为缓存问题动版本号；
