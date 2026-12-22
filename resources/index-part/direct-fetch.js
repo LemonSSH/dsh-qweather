@@ -68,8 +68,9 @@ export function fetchDirect(url, { headers = {}, timeout = 5000 } = {}) {
           resolve({
             ok: response.statusCode >= 200 && response.statusCode < 300,
             status: response.statusCode,
-            text,
-            json: () => JSON.parse(text),
+            headers: response.headers,
+            text: async () => text,
+            json: async () => JSON.parse(text),
           })
         })
       },

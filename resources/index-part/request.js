@@ -63,7 +63,15 @@ export async function callApi(state, settings, pathname, params = {}) {
   try {
     body = JSON.parse(text)
   } catch {
-    throw new QWeatherError(msg('badJson'), 'BAD_JSON')
+    // 真遇到非 JSON（网关 HTML、代理错误页等）时带上简短诊断，便于定位，
+    // 但截断并去掉控制字符，避免把整页内容或敏感数据塞进界面。
+    const preview = String(text ?? '')
+      .replace(/[\x00-\x1f\x7f]+/g, ' ')
+      .trim()
+      .slice(0, 120)
+    const contentType = response.headers?.['content-type'] ? `, ${response.headers['content-type']}` : ''
+    const detail = `${response.status}${contentType}${preview ? `: ${preview}` : ''}`
+    throw new QWeatherError(`${msg('badJson')}（${detail}）`, 'BAD_JSON')
   }
   if (body && typeof body === 'object' && body.code !== undefined && String(body.code) !== '200') {
     const code = Number(body.code)

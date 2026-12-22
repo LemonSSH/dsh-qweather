@@ -392,8 +392,9 @@ export function sendRequest(channel, target, { headers = {}, timeout = 12_000, m
         resolve({
           ok: response.statusCode >= 200 && response.statusCode < 300,
           status: response.statusCode,
-          text,
-          json: () => JSON.parse(text),
+          headers: response.headers,
+          text: async () => text,
+          json: async () => JSON.parse(text),
         })
       })
       response.on('error', fail)
