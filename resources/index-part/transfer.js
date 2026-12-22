@@ -8,8 +8,11 @@
  * 导入同时兼容「profile 里现成的受保护设置文件」：按源文件路径与目标 profile
  * 两套上下文尝试解密，两处目录同名（例如都用 desktop）时也可直接恢复。
  */
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { readSettings } from './settings.js'
+import { normalizeHost, readSettings } from './settings.js'
+import { normalizeSecureUrl } from './url-guard.js'
+import { safeErrorText } from './errors.js'
 import {
   STORE_KEYS, RESET_VALUES, exportStore, importStore, readStore, writeStore, storeContext,
   STORE_FILENAME as EXPORT_YML_NAME,
@@ -20,6 +23,11 @@ import { msg, setMessagesLang } from './texts.js'
 
 /** 同一份设置重复导出时复用同一对文件的时间窗：浏览器拦下第二个下载后，再点一次能拿到配套文件。 */
 const EXPORT_REUSE_MS = 5 * 60_000
+/** 私钥文件体积上限，避免被误导到超大文件后整段读进设置导出。 */
+const MAX_PRIVATE_KEY_BYTES = 64 * 1024
+/** 导入文本上限：防止超大 .yml/.key 造成解析开销。 */
+const MAX_IMPORT_YML = 256 * 1024
+const MAX_IMPORT_KEY = 4096
 
 /** 按设置文件的字段收集当前生效值：导出什么，导入端就恢复什么。 */
 function exportValues(settings) {
@@ -39,10 +47,15 @@ function exportValues(settings) {
 async function inlinePrivateKey(raw) {
   if (raw.privateKey || !raw.privateKeyPath) return
   try {
-    raw.privateKey = String(await readFile(raw.privateKeyPath, 'utf8')).trim()
+    const content = await readFile(raw.privateKeyPath, 'utf8')
+    if (Buffer.byteLength(content, 'utf8') > MAX_PRIVATE_KEY_BYTES) return
+    const text = content.trim()
+    // 只有确为 PEM 私钥才内联导出，避免把被误配的任意文件内容带进导出包。
+    if (!/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/.test(text)) return
+    raw.privateKey = text
     raw.privateKeyPath = ''
   } catch {
-    // 保留原路径，导入后可在「凭据」页重新选择私钥。
+    // 保留原路径，导入后可在「凭据」页重新选择私钥；错误文案可能含路径，不向上透传。
   }
 }
 
@@ -55,7 +68,7 @@ export async function exportSettings({ settings, store, state }) {
     const raw = exportValues(settings)
     await inlinePrivateKey(raw)
     // 设置没变时复用刚生成的文件对：用户再点一次导出，拿到的 .key 与上次的 .yml 仍然配套。
-    const signature = JSON.stringify(raw)
+    const signature = createHash('sha256').update(JSON.stringify(raw)).digest('hex')
     if (state?.lastExport && state.lastExport.signature === signature && Date.now() - state.lastExport.at < EXPORT_REUSE_MS) {
       return state.lastExport.result
     }
@@ -70,7 +83,7 @@ export async function exportSettings({ settings, store, state }) {
     if (state) state.lastExport = { signature, at: Date.now(), result }
     return result
   } catch (error) {
-    return { ok: false, error: msg('exportFailed', { reason: String(error?.message ?? error) }) }
+    return { ok: false, error: msg('exportFailed', { reason: safeErrorText(error) }) }
   }
 }
 
@@ -84,6 +97,9 @@ export async function importSettings(body, hooks = {}) {
   const key = typeof body?.key === 'string' ? body.key : ''
   const sourcePath = typeof body?.sourcePath === 'string' ? body.sourcePath : ''
   if (!yml.trim()) return { ok: false, error: msg('importNoFile') }
+  if (Buffer.byteLength(yml, 'utf8') > MAX_IMPORT_YML || Buffer.byteLength(key, 'utf8') > MAX_IMPORT_KEY) {
+    return { ok: false, error: msg('bodyTooLarge') }
+  }
 
   const contexts = []
   if (sourcePath) contexts.push(storeContext(sourcePath))
@@ -98,12 +114,21 @@ export async function importSettings(body, hooks = {}) {
   const invalid = invalidKeyMessage(data)
   if (invalid) return { ok: false, error: invalid }
 
-  const restored = { ...RESET_VALUES, ...data }
+  // 只恢复白名单字段，忽略导入文件里可能夹带的未知键（含 __proto__）。
+  const restored = { ...RESET_VALUES }
+  for (const name of STORE_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(data, name)) restored[name] = data[name]
+  }
+  if (restored.apiHost && !normalizeHost(restored.apiHost)) {
+    return { ok: false, error: msg('invalidApiHost') }
+  }
+  restored.apiHost = normalizeHost(restored.apiHost)
+  restored.updateUrl = normalizeSecureUrl(restored.updateUrl)
   if (store?.path) {
     try {
       writeStore(store.path, restored)
     } catch (error) {
-      return { ok: false, error: msg('writeStoreFailed', { reason: String(error?.message ?? error) }) }
+      return { ok: false, error: msg('writeStoreFailed', { reason: safeErrorText(error) }) }
     }
     Object.assign(settings, readSettings(restored))
     setMessagesLang(settings.apiLang)

@@ -245,6 +245,8 @@
     "openDirFailed": "打開目錄失敗：{reason}",
     "openDirNoDesktop": "打開目錄失敗：{reason}（無桌面會話時屬正常，請手工進入該目錄）",
     "badUrl": "請求地址無法解析",
+    "invalidApiHost": "API Host 無效：只允許 https 公開網域、IP 或常見 fake-ip 位址（可帶連接埠），不允許環回或鏈路本地位址",
+    "invalidOrigin": "拒絕跨站或非本機請求",
     "localeMissing": "沒有 {lang} 語言文件",
     "locateDisabled": "自動定位已關閉",
     "unknownRoute": "未知接口",

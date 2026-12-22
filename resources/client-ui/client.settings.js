@@ -47,14 +47,23 @@ window.__ModuleLoader__.load({
         range: '',
       }
 
-      /** POST 到同源路由并读回 JSON；HTTP 失败直接抛错，由调用方统一提示。 */
+      /** POST 到同源路由并读回 JSON；始终带 JSON 头以满足 Host 的 CSRF 校验。 */
       const postJson = (path, payload) =>
-        callJson(
-          path,
-          payload === undefined
-            ? { method: 'POST' }
-            : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) },
-        )
+        callJson(path, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: payload === undefined ? '{}' : JSON.stringify(payload),
+        })
+
+      /** 外链兜底：只接受 https 绝对地址，避免远端 version.json 塞入 javascript: 等危险协议。 */
+      const safeReleaseUrl = (value) => {
+        try {
+          const parsed = new URL(String(value ?? ''))
+          return parsed.protocol === 'https:' ? parsed.href : ''
+        } catch {
+          return ''
+        }
+      }
 
       function SettingsWindow() {
         const state = runtime.useStore()
@@ -812,10 +821,10 @@ window.__ModuleLoader__.load({
                     detail?.store?.error
                       ? h('div', { className: 'qw-note qw-error' }, detail.store.error)
                       : null,
-                    detail?.store?.path
+                    detail?.store?.available
                       ? h('div', { className: 'qw-note' }, detail.store.encrypted ? T.storeSealed : T.storeSealPending)
                       : null,
-                    detail?.store?.path
+                    detail?.store?.available
                       ? actionRow(openStoreDir, dirState.busy, dirState.label || T.openStoreDir)
                       : null,
                     // 导入 / 导出：沿用设置文件的 .yml + .key 形态，导入后立即热更新。
@@ -899,12 +908,12 @@ window.__ModuleLoader__.load({
                           !updateState.result.unreachable && updateState.result.latestVersion
                             ? h('span', null, `${T.updateLatest}: ${updateState.result.latestVersion}`)
                             : null,
-                          updateState.result.available && updateState.result.url
+                          updateState.result.available && safeReleaseUrl(updateState.result.url)
                             ? h(
                                 'a',
                                 {
                                   className: 'qw-link',
-                                  href: updateState.result.url,
+                                  href: safeReleaseUrl(updateState.result.url),
                                   target: '_blank',
                                   rel: 'noreferrer noopener',
                                 },

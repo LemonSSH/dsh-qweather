@@ -15,6 +15,7 @@ import {
   normalizeLocaleCode,
 } from './constants.js'
 import { msg } from './texts.js'
+import { normalizeApiHost, normalizeSecureUrl } from './url-guard.js'
 
 /** 跟随系统：用运行环境（Node/OS）的 locale 决定，中文再按字形分流。 */
 function systemLang() {
@@ -82,10 +83,7 @@ export function asPositiveInt(value, fallback, max = Number.MAX_SAFE_INTEGER) {
 }
 
 export function normalizeHost(value) {
-  return value
-    .replace(/^https?:\/\//i, '')
-    .replace(/\/+$/, '')
-    .trim()
+  return normalizeApiHost(value)
 }
 
 export function readSettings(config) {
@@ -127,7 +125,8 @@ export function readSettings(config) {
     tokenTtlSeconds: asPositiveInt(raw.tokenTtlSeconds, DEFAULTS.tokenTtlSeconds, 86_400),
     timeoutMs: asPositiveInt(raw.timeoutMs, DEFAULTS.timeoutMs, 60_000),
     // 升级入口：随独立设置文件保存，不给界面改，由部署方在文件里配置。
-    updateUrl: asText(raw.updateUrl),
+    // 只保留安全的 https 公网地址，避免导入的设置文件把检查请求导向内网。
+    updateUrl: normalizeSecureUrl(raw.updateUrl),
   }
 }
 

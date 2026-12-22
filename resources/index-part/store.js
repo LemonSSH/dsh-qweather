@@ -12,9 +12,10 @@
  */
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto'
 import { basename, dirname, join as joinPath } from 'node:path'
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { DEFAULTS } from './constants.js'
 import { msg } from './texts.js'
+import { safeErrorText } from './errors.js'
 
 export const STORE_FILENAME = 'dsh-qweather-userprofile.yml'
 /** 与设置文件同目录的配套文件名（内容与格式属于内部实现）。 */
@@ -28,6 +29,8 @@ const VECTOR_BYTES = 12
 const KEY_BYTES = 32
 const TAG_BYTES = 16
 const BASE64_KEY = /^[A-Za-z0-9+/]{43}=$/
+/** 不允许进入解析结果的键：防止 __proto__ 之类的键污染对象原型。 */
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 /**
  * 导出文件的绑定上下文：不含目录名（只跟随格式版本），所以同一份导出可以在
@@ -185,16 +188,20 @@ export function resolveStorePath(ctx) {
 
 /** 文件里每行一条 `key: value`；字符串用 JSON 双引号风格（合法的 YAML 双引号标量）。 */
 function parseStore(text) {
-  const result = {}
+  const result = Object.create(null)
   for (const rawLine of String(text).split(/\r?\n/)) {
     const line = rawLine.trim()
     if (!line || line.startsWith('#')) continue
     const separator = line.indexOf(':')
     if (separator <= 0) throw new Error(msg('badLine', { line: rawLine.trim().slice(0, 60) }))
     const key = line.slice(0, separator).trim()
+    // 键名只接受 STORE_KEYS 风格的字母下划线，杜绝原型污染与异常键。
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key) || FORBIDDEN_KEYS.has(key)) continue
     const valueText = line.slice(separator + 1).trim()
     if (valueText.startsWith('"')) {
-      result[key] = JSON.parse(valueText)
+      const value = JSON.parse(valueText)
+      if (value !== null && typeof value === 'object') throw new Error(msg('badLine', { line: rawLine.trim().slice(0, 60) }))
+      result[key] = value
       continue
     }
     if (valueText === 'true') result[key] = true
@@ -255,7 +262,17 @@ function isProtected(parsed) {
 
 /** 读出配套文件。只有写路径会传 `create=true`，所以挂载与只读都不会生成文件。 */
 function loadGuardKey(keyPath, create) {
-  if (existsSync(keyPath)) return parseGuardKey(readFileSync(keyPath, 'utf8'))
+  if (existsSync(keyPath)) {
+    // 历史文件可能是宽松权限创建的，读取时收紧到仅所有者可读写。
+    if (process.platform !== 'win32') {
+      try {
+        chmodSync(keyPath, 0o600)
+      } catch {
+        // 文件系统不支持时按原权限继续使用，不阻断读取。
+      }
+    }
+    return parseGuardKey(readFileSync(keyPath, 'utf8'))
+  }
   if (!create) return null
   const key = randomBytes(KEY_BYTES)
   writeFileSync(keyPath, `${key.toString('base64')}\n`, { encoding: 'utf8', mode: 0o600 })
@@ -310,7 +327,7 @@ export function readStore(path) {
     text = readFileSync(path, 'utf8')
   } catch (error) {
     if (error?.code === 'ENOENT') return { exists: false, data: null, encrypted: false, error: null }
-    return { exists: false, data: null, encrypted: false, error: msg('storeReadFailed', { reason: String(error?.message ?? error) }) }
+    return { exists: false, data: null, encrypted: false, error: msg('storeReadFailed', { reason: safeErrorText(error) }) }
   }
   let parsed
   try {
@@ -320,7 +337,7 @@ export function readStore(path) {
       exists: true,
       data: null,
       encrypted: false,
-      error: msg('storeParseFailed', { reason: String(error?.message ?? error), file: STORE_FILENAME }),
+      error: msg('storeParseFailed', { reason: safeErrorText(error), file: STORE_FILENAME }),
     }
   }
   const fields = parsed && typeof parsed === 'object' ? parsed : {}
@@ -345,7 +362,7 @@ const DECRYPT_FAILURE = /unable to authenticate|Unsupported state|bad decrypt|ma
 /** 认证类错误换成统一提示，格式类错误原样透传。 */
 function failureText(error, key, params) {
   const detail = String(error?.message ?? error)
-  return DECRYPT_FAILURE.test(detail) ? msg(key, params) : detail
+  return DECRYPT_FAILURE.test(detail) ? msg(key, params) : safeErrorText(detail)
 }
 
 /** 保护写入：整理正文 → 加保护 → 原子替换。配套文件缺失时在此自动生成。 */
@@ -387,7 +404,7 @@ export function importStore(ymlText, keyText, contexts = []) {
     return {
       data: null,
       encrypted: false,
-      error: msg('importParseFailed', { reason: String(error?.message ?? error) }),
+      error: msg('importParseFailed', { reason: safeErrorText(error) }),
     }
   }
   const fields = parsed && typeof parsed === 'object' ? parsed : {}
@@ -399,7 +416,7 @@ export function importStore(ymlText, keyText, contexts = []) {
   try {
     key = parseGuardKey(keyText)
   } catch (error) {
-    return { data: null, encrypted: true, error: String(error?.message ?? error) }
+    return { data: null, encrypted: true, error: safeErrorText(error) }
   }
   const candidates = [EXPORT_CONTEXT, ...contexts].filter(
     (context, index, list) => typeof context === 'string' && context && list.indexOf(context) === index,

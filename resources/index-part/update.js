@@ -7,6 +7,10 @@
 import {
   PLUGIN_VERSION, UPDATE_URL, UPDATE_TTL_MS, UPDATE_TIMEOUT_MS, USER_AGENT,
 } from './constants.js'
+import { normalizeSecureUrl } from './url-guard.js'
+
+/** version.json 响应体上限：避免异常端点返回超大文本。 */
+const MAX_UPDATE_BYTES = 128 * 1024
 
 /** '0.0.20+261218' → [0, 0, 20]；非数字段按 0 处理，比较不抛错。 */
 export function versionParts(value) {
@@ -45,11 +49,12 @@ export function updateCandidates(url) {
   try {
     parsed = new URL(text)
   } catch {
-    return [text]
+    return []
   }
-  if (parsed.hostname !== 'github.com') return [text]
+  const fallback = normalizeSecureUrl(text)
+  if (parsed.hostname !== 'github.com') return fallback ? [fallback] : []
   const parts = parsed.pathname.split('/').filter(Boolean)
-  if (parts.length < 3) return [text]
+  if (parts.length < 3) return fallback ? [fallback] : []
   const [owner, repo, ...rest] = parts
   const ownerPart = encodeURIComponent(owner)
   const repoPart = encodeURIComponent(repo)
@@ -59,7 +64,7 @@ export function updateCandidates(url) {
   return Array.from(new Set([
     `https://raw.githubusercontent.com/${ownerPart}/${repoPart}/HEAD/${pathPart}`,
     `https://raw.githubusercontent.com/${ownerPart}/${repoPart}/${branchPart}/${branchPath}`,
-  ].filter((candidate) => !candidate.endsWith('/'))))
+  ].map((candidate) => normalizeSecureUrl(candidate)).filter((candidate) => candidate && !candidate.endsWith('/'))))
 }
 
 function parseVersionDocument(document) {
@@ -68,7 +73,8 @@ function parseVersionDocument(document) {
   ).trim()
   return {
     latestVersion,
-    url: String(document?.releaseUrl ?? document?.url ?? document?.html_url ?? '').trim(),
+    // 远端 JSON 不可信：外链只允许 https 公网地址，避免 javascript: 等危险协议进入界面。
+    url: normalizeSecureUrl(document?.releaseUrl ?? document?.url ?? document?.html_url),
     notes: String(document?.notes ?? document?.body ?? '').slice(0, 2000),
   }
 }
@@ -87,7 +93,8 @@ function latestResult({ latestVersion = '', url = '', notes = '', unreachable = 
 }
 
 export async function checkUpdate(state, settings, fetchImpl = fetch) {
-  const configured = String(settings?.updateUrl || UPDATE_URL || '').trim()
+  // 双重校验：设置读取时已归一化，这里再兜一次，阻止内网 / 非 https 地址。
+  const configured = normalizeSecureUrl(settings?.updateUrl || UPDATE_URL)
   const cacheKey = `update:${configured}`
   const hit = state?.cache?.get(cacheKey)
   if (hit && hit.expiresAt > Date.now()) return hit.value
@@ -104,10 +111,13 @@ export async function checkUpdate(state, settings, fetchImpl = fetch) {
     try {
       const response = await fetchImpl(candidate, {
         headers: { accept: 'application/json, text/plain', 'user-agent': USER_AGENT },
+        redirect: 'error',
         signal: AbortSignal.timeout(UPDATE_TIMEOUT_MS),
       })
       if (!response.ok) continue
-      const payload = await response.json()
+      const body = await response.text()
+      if (Buffer.byteLength(body, 'utf8') > MAX_UPDATE_BYTES) continue
+      const payload = JSON.parse(body)
       if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
         document = payload
         break

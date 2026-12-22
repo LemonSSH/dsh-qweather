@@ -245,6 +245,8 @@
     "openDirFailed": "Could not open the folder: {reason}",
     "openDirNoDesktop": "Could not open the folder: {reason} (normal without a desktop session — open it yourself)",
     "badUrl": "The request URL could not be parsed",
+    "invalidApiHost": "Invalid API Host: only public https hostnames, IPs or common fake-ip addresses (with optional port) are allowed; loopback and link-local addresses are rejected",
+    "invalidOrigin": "Rejected cross-site or non-loopback request",
     "localeMissing": "There is no {lang} language file",
     "locateDisabled": "Auto locate is off",
     "unknownRoute": "Unknown endpoint",

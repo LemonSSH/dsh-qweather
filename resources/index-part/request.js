@@ -6,6 +6,10 @@ import { QWeatherError } from './errors.js'
 import { TTL_MINUTES, USER_AGENT } from './constants.js'
 import { accessToken, forgetToken } from './auth.js'
 import { msg, codeMessage } from './texts.js'
+import { normalizeApiHost } from './url-guard.js'
+
+/** 单次 API 响应体上限：防止异常端点用超大响应耗尽内存。 */
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
 function httpMessage(status) {
   if (status === 401) return msg('authFailed')
@@ -16,7 +20,9 @@ function httpMessage(status) {
 }
 
 export async function callApi(state, settings, pathname, params = {}) {
-  const url = new URL(`https://${settings.apiHost}${pathname}`)
+  const host = normalizeApiHost(settings.apiHost)
+  if (!host) throw new QWeatherError(msg('invalidApiHost'), 'INVALID_HOST')
+  const url = new URL(`https://${host}${pathname}`)
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === null || value === '') continue
     url.searchParams.set(key, String(value))
@@ -30,19 +36,30 @@ export async function callApi(state, settings, pathname, params = {}) {
         'accept-encoding': 'gzip',
         'user-agent': USER_AGENT,
       },
+      // 不跟随重定向：避免携带 JWT 的请求被转到未经验证的目标。
+      redirect: 'error',
       signal: AbortSignal.timeout(settings.timeoutMs),
     })
   } catch (error) {
     if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
       throw new QWeatherError(msg('timeout', { timeout: settings.timeoutMs }), 'TIMEOUT')
     }
-    throw new QWeatherError(msg('networkFailed', { host: settings.apiHost, reason: String(error?.message ?? error) }), 'NETWORK')
+    throw new QWeatherError(msg('networkFailed', { host, reason: String(error?.message ?? error) }), 'NETWORK')
   }
   if (response.status === 401) forgetToken(state)
   if (!response.ok) throw new QWeatherError(httpMessage(response.status), `HTTP_${response.status}`)
   let body
+  let text
   try {
-    body = await response.json()
+    text = await response.text()
+  } catch {
+    throw new QWeatherError(msg('badJson'), 'BAD_JSON')
+  }
+  if (Buffer.byteLength(text, 'utf8') > MAX_RESPONSE_BYTES) {
+    throw new QWeatherError(msg('bodyTooLarge'), 'BODY_TOO_LARGE')
+  }
+  try {
+    body = JSON.parse(text)
   } catch {
     throw new QWeatherError(msg('badJson'), 'BAD_JSON')
   }

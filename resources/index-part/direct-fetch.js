@@ -10,6 +10,9 @@ import http from 'node:http'
 import https from 'node:https'
 import { USER_AGENT } from './constants.js'
 
+/** GeoIP 响应体上限：防止异常服务用超大响应耗尽内存。 */
+const MAX_RESPONSE_BYTES = 64 * 1024
+
 /** 仅测试使用的注入点；生产环境保持 null。 */
 let directFetchOverride = null
 export function setDirectFetchOverride(fn) {
@@ -24,9 +27,19 @@ export function setDirectFetchOverride(fn) {
 export function fetchDirect(url, { headers = {}, timeout = 5000 } = {}) {
   if (directFetchOverride) return directFetchOverride(url, { headers, timeout })
   return new Promise((resolve, reject) => {
-    const target = new URL(String(url))
-    const transport = target.protocol === 'https:' ? https : http
-    const request = transport.request(
+    let target
+    try {
+      target = new URL(String(url))
+    } catch (error) {
+      reject(error)
+      return
+    }
+    // 直连只用于公网 GeoIP 服务，强制 https，避免明文泄露本机公网 IP。
+    if (target.protocol !== 'https:') {
+      reject(new Error('direct fetch requires https'))
+      return
+    }
+    const request = https.request(
       target,
       {
         method: 'GET',
@@ -41,7 +54,15 @@ export function fetchDirect(url, { headers = {}, timeout = 5000 } = {}) {
       },
       (response) => {
         const chunks = []
-        response.on('data', (chunk) => chunks.push(chunk))
+        let bytes = 0
+        response.on('data', (chunk) => {
+          bytes += chunk.length
+          if (bytes > MAX_RESPONSE_BYTES) {
+            request.destroy(new Error('direct fetch response too large'))
+            return
+          }
+          chunks.push(chunk)
+        })
         response.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8')
           resolve({

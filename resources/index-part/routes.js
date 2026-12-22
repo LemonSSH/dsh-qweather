@@ -4,10 +4,10 @@
  */
 import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { chmodSync, existsSync } from 'node:fs'
 import { dirname, join as joinPath } from 'node:path'
 import { readFile, stat, writeFile } from 'node:fs/promises'
-import { QWeatherError } from './errors.js'
+import { QWeatherError, safeErrorText } from './errors.js'
 import { DEFAULTS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, ICON_STYLE_CHOICES, CHIP_MAX_WIDTH_CHOICES, CHIP_FONT_SIZE_CHOICES, CHIP_TEMP_MODE_CHOICES, IP_PROVIDER_CHOICES, localeFileOf } from './constants.js'
 import {
   readSettings,
@@ -99,32 +99,76 @@ function sendJson(response, status, value) {
   response.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
     'content-length': Buffer.byteLength(body),
   })
   response.end(body)
 }
 
+/** 仅允许本机回环地址，阻止绑定在 0.0.0.0 时从局域网发起配置写操作。 */
+function isLoopbackHostname(hostname) {
+  const host = String(hostname ?? '').toLowerCase().replace(/^\[|\]$/g, '')
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1'
+}
+
+/**
+ * 写接口的 CSRF 校验：
+ * 1. 请求必须打到本机回环 Host（不是 0.0.0.0 / 局域网 IP）；
+ * 2. 带 Origin 时，来源必须是本机回环页面，且 Sec-Fetch-Site 不能是 cross-site；
+ * 3. 无 Origin 的非浏览器请求必须带 application/json（跨站简单表单无法构造），
+ *    这样既兼容本地脚本/bot，也不放行来自恶意网页的 form/图片请求。
+ */
+function isTrustedWriteRequest(request) {
+  const rawHost = String(request.headers.host ?? '')
+  const host = rawHost.startsWith('[') ? rawHost.slice(0, rawHost.indexOf(']') + 1) : rawHost.split(':')[0]
+  if (!isLoopbackHostname(host)) return false
+  const fetchSite = String(request.headers['sec-fetch-site'] ?? '')
+  if (fetchSite === 'cross-site') return false
+  const origin = request.headers.origin
+  if (origin) {
+    let parsed
+    try {
+      parsed = new URL(String(origin))
+    } catch {
+      return false
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+    return isLoopbackHostname(parsed.hostname)
+  }
+  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'same-site' && fetchSite !== 'none') return false
+  return String(request.headers['content-type'] ?? '').toLowerCase().includes('application/json')
+}
+
 function readJsonBody(request, limit = 262_144) {
   return new Promise((resolve, reject) => {
     let body = ''
+    let settled = false
     request.setEncoding('utf8')
     request.on('data', (chunk) => {
+      if (settled) return
       body += chunk
       if (body.length > limit) {
+        settled = true
         reject(new QWeatherError(msg('bodyTooLarge'), 'BODY_TOO_LARGE'))
         request.destroy()
       }
     })
     request.on('end', () => {
+      if (settled) return
+      settled = true
       if (!body.trim()) return resolve({})
       try {
         const parsed = JSON.parse(body)
-        resolve(parsed && typeof parsed === 'object' ? parsed : {})
+        resolve(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {})
       } catch {
         reject(new QWeatherError(msg('badBody'), 'BAD_BODY'))
       }
     })
-    request.on('error', reject)
+    request.on('error', (error) => {
+      if (settled) return
+      settled = true
+      reject(error)
+    })
   })
 }
 
@@ -244,9 +288,9 @@ async function settingsDetail(state, settings, store) {
     ...publicSettings(settings),
     publicKeyFingerprint: publicKeyFingerprint(settings),
     keyPair: await keyPairStatus(state, settings),
+    // 只暴露是否可用，不把本机绝对路径回传给 Web UI（避免路径信息泄露）。
     store: {
-      path: store?.path ?? null,
-      source: store?.source ?? null,
+      available: Boolean(store?.path),
       error: file ? file.error : (store?.error ?? null),
       encrypted: file ? file.encrypted === true : false,
     },
@@ -264,7 +308,7 @@ function commitStore(state, settings, store, patch, rewire) {
   try {
     writeStore(store.path, merged)
   } catch (error) {
-    return msg('writeStoreFailed', { reason: String(error?.message ?? error) })
+    return msg('writeStoreFailed', { reason: safeErrorText(error) })
   }
   Object.assign(settings, readSettings(merged))
   // 语言可能就在这次保存里改了：Host 提示语字典跟着设置走。
@@ -296,6 +340,10 @@ async function saveSettings(patch, hooks = {}) {
     const normalize = FIELD_NORMALIZERS[field] ?? ((value) => (typeof value === 'string' ? value : undefined))
     const value = normalize(patch[field])
     if (value !== undefined) next[field] = value
+  }
+  // 用户填了 apiHost 但归一化后为空，说明是内网/非法地址，明确报错而不是静默吞掉。
+  if (Object.prototype.hasOwnProperty.call(patch, 'apiHost') && patch.apiHost && !next.apiHost) {
+    return { ok: false, error: msg('invalidApiHost') }
   }
   if (!Object.keys(next).length) return { ok: false, error: msg('nothingToSave') }
   // 先验证密钥能被解析，免得存进去却签不了名。
@@ -353,15 +401,17 @@ async function generateKeyPair(overwrite, hooks = {}, filesOnly = false) {
       publicKeyEncoding: { type: 'spki', format: 'pem' },
     })
   } catch (error) {
-    return { ok: false, error: msg('keyGenerateFailed', { reason: String(error?.message ?? error) }) }
+    return { ok: false, error: msg('keyGenerateFailed', { reason: safeErrorText(error) }) }
   }
 
   // 先落文件再写设置：设置里存的是 PEM 全文，文件只是留档与上传公钥用。
   try {
     await writeFile(privatePath, material.privateKey, { encoding: 'utf8', mode: 0o600 })
     await writeFile(publicPath, material.publicKey, { encoding: 'utf8', mode: 0o644 })
+    // 覆盖已有文件时 writeFile 的 mode 不会生效，显式收紧私钥权限。
+    if (process.platform !== 'win32') chmodSync(privatePath, 0o600)
   } catch (error) {
-    return { ok: false, error: msg('keyWriteFailed', { reason: String(error?.message ?? error) }) }
+    return { ok: false, error: msg('keyWriteFailed', { reason: safeErrorText(error) }) }
   }
 
   // 仅生成模式：配置保持原样，不热更新、不清缓存，只把新文件名与指纹交回界面。
@@ -410,13 +460,13 @@ function openStoreDirectory(store) {
     try {
       child = spawn(command, args, { detached: true, stdio: 'ignore' })
     } catch (error) {
-      resolve({ ok: false, error: msg('openDirFailed', { reason: String(error?.message ?? error) }) })
+      resolve({ ok: false, error: msg('openDirFailed', { reason: safeErrorText(error) }) })
       return
     }
-    child.once('error', (error) => resolve({ ok: false, error: msg('openDirNoDesktop', { reason: String(error?.message ?? error) }) }))
+    child.once('error', (error) => resolve({ ok: false, error: msg('openDirNoDesktop', { reason: safeErrorText(error) }) }))
     child.once('spawn', () => {
       child.unref()
-      resolve({ ok: true, dir })
+      resolve({ ok: true })
     })
   })
 }
@@ -430,6 +480,10 @@ export function routeHandler(settings, state, store) {
       pathname = url.pathname.replace(/\/+$/, '')
     } catch {
       return sendJson(response, 400, { ok: false, error: msg('badUrl') })
+    }
+    // 所有写操作做同源 / 本机校验，阻断跨站表单与局域网主机对本地设置的篡改。
+    if (request.method !== 'GET' && request.method !== 'HEAD' && !isTrustedWriteRequest(request)) {
+      return sendJson(response, 403, { ok: false, error: msg('invalidOrigin') })
     }
     try {
       if (pathname === '/qweather/bot') {
@@ -523,10 +577,11 @@ export function routeHandler(settings, state, store) {
       }
       return sendJson(response, 404, { ok: false, error: msg('unknownRoute') })
     } catch (error) {
-      return sendJson(response, 200, {
+      const status = error?.code === 'BODY_TOO_LARGE' || error?.code === 'BAD_BODY' ? 400 : 200
+      return sendJson(response, status, {
         ok: false,
         configured: missingSettings(settings).length === 0,
-        error: error?.message ?? String(error),
+        error: safeErrorText(error),
       })
     }
   }
