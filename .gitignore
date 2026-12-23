@@ -41,8 +41,9 @@ pnpm-debug.log*
 .cache/
 *.tsbuildinfo
 
-# Local working artifacts (agent scratch, selftest outputs, throwaway probes)
+# Local working artifacts (agent scratch, selftest outputs, throwaway probes, local-only index)
 .local-*
+LOCAL-ARTIFACTS.md
 
 # Editor and OS files
 .vscode/
