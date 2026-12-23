@@ -12,6 +12,9 @@ window.__ModuleLoader__.load({
     const T = {}
     let currentLang = 'zh'
     let uiReady = false
+    /** 界面通道凭据：随设置详情下发，写请求带回即按人工点击通道处理。 */
+    const UI_TOKEN_HEADER = 'x-qweather-uitk'
+    let uiToken = ''
 
     const store = {
       data: null,
@@ -70,6 +73,11 @@ window.__ModuleLoader__.load({
       const payload = await response.json().catch(() => null)
       if (!payload || typeof payload !== 'object') throw new Error('empty response')
       return payload
+    }
+
+    /** 写请求统一带的凭据头（拿到令牌之前是空对象）。 */
+    function writeHeaders(extra) {
+      return uiToken ? { [UI_TOKEN_HEADER]: uiToken, ...(extra ?? {}) } : { ...(extra ?? {}) }
     }
 
     /** 浏览器 GPS；不支持、被拒绝或超时都返回 null，交给 GeoIP 兜底。 */
@@ -356,6 +364,14 @@ window.__ModuleLoader__.load({
       stopAutoUpdate,
       locateLabel,
       callJson,
+      writeHeaders,
+      UI_TOKEN_HEADER,
+      setUiToken(value) {
+        uiToken = typeof value === 'string' ? value : ''
+      },
+      getUiToken() {
+        return uiToken
+      },
       setWeatherOpen,
       setSettingsOpen,
       setUiText,

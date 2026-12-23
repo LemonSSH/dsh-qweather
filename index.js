@@ -7,20 +7,24 @@
  *   2. `/qweather/*` 同源 HTTP 路由：给 Web UI 的天气卡片读摘要、读写配置、导入/导出设置，
  *      以及给 bot 的结构化汇总（/qweather/bot）。
  *
- * 身份认证沿用和风天气官方的 JWT (EdDSA/Ed25519) 方案：header 带 alg/kid，
+ * 身份认证沿用和风天气官方的 JWT 方案：header 带 alg/kid，
  * payload 带 sub/iat/exp（配置了 developerId 时再带 iss），私钥用于签名。
  * 所有请求走控制台分配的项目专属 API Host。
  *
  * 本文件只是 Host 半边的精简入口（编排层）；具体功能拆在 resources/index-part/：
  *   constants（接口路径/默认值/映射表）、errors（错误类型）、settings（设置归一化）、
+ *   primitives（底层工具常量）、keystore（系统托管存储接入）、
  *   auth（JWT 签名）、request（HTTP 调用与缓存）、format（格式化）、location（位置解析）、
  *   fetch（接口取数）、reports（11 个 action 报告）、summary（UI 摘要）、
- *   bot（bot 结构化汇总）、store（独立设置文件，正文受保护、格式内部维护）、
+ *   bot（bot 结构化汇总）、store（独立设置文件）、legacy（历史版本一次性转换）、
+ *   devgate（写通道门槛）、export（跨机迁移文档）、
  *   transfer（设置导入 / 导出）、texts（上屏提示语，读 locale 的 msg / codes 段）、
  *   routes（HTTP 路由）、tool（工具定义）。
  */
 import { readSettings } from './resources/index-part/settings.js'
 import { resolveStorePath, readStore } from './resources/index-part/store.js'
+import { migrateAtStartup } from './resources/index-part/legacy.js'
+import { clearAuth } from './resources/index-part/auth.js'
 import { toolDefinition } from './resources/index-part/tool.js'
 import { routeHandler } from './resources/index-part/routes.js'
 import { setMessagesLang } from './resources/index-part/texts.js'
@@ -29,14 +33,9 @@ export const name = 'qweather'
 export const inject = ['tools']
 
 export function apply(ctx, _config) {
-  // 设置只从 <profile>/dsh-qweather-userprofile.yml 读取。
+  // 设置只从 <profile>/.dsh-qweather/dsh-qweather-userprofile.yml 读取（旧位置的文件会在启动链里被自动搬过来）。
   // 行 config（profile 的 cordis.patch.yml）不参与任何设置：插件既不读它，也不写它。
   const store = resolveStorePath(ctx)
-  const fileState = store.path ? readStore(store.path) : { exists: false, data: null, error: null }
-  if (fileState.error) store.error = fileState.error
-  const settings = readSettings(fileState.data ?? {})
-  // 提示语字典与界面文案用同一个语言设置，英文界面下不再冒中文提示。
-  setMessagesLang(settings.apiLang)
   const state = {
     token: '',
     tokenExpiresAt: 0,
@@ -45,7 +44,17 @@ export function apply(ctx, _config) {
     cache: new Map(),
     inflight: new Map(),
   }
-
+  // 进程启动链上的一次性动作：若本机存在可信的历史版本配置，先转换再读取。
+  // 只在这里触发——界面重载、保存、导入导出都不会走这条迁移路径。
+  if (store.path) {
+    const migration = migrateAtStartup(store.path, { onMigrated: () => clearAuth(state) })
+    if (migration.migrated) store.migrated = true
+  }
+  const fileState = store.path ? readStore(store.path) : { exists: false, data: null, error: null }
+  if (fileState.error) store.error = fileState.error
+  const settings = readSettings(fileState.data ?? {}, store.path)
+  // 提示语字典与界面文案用同一个语言设置，英文界面下不再冒中文提示。
+  setMessagesLang(settings.apiLang)
   ctx.effect(
     () => ctx.tools.register(toolDefinition(state, settings)),
     'qweather: qweather tool',

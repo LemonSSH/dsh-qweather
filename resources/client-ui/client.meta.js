@@ -48,11 +48,11 @@ window.__ModuleLoader__.load({
       importing: 'Importing…',
       exporting: 'Exporting…',
       imported: 'Settings imported',
-      exported: 'Generated {n} files — check your downloads',
-      transferHint: 'Export writes a .yml plus its companion .key; import selects both files and overwrites the current settings. If only one is saved, export again for the same pair.',
-      transferPickFiles: 'Choose the settings file (.yml) and its companion .key file',
+      exported: 'Settings exported — check your downloads',
+      transferHint: 'Export without the private key; import overwrites all settings and accepts only unmodified exports.',
+      transferPickFiles: 'Choose the settings file (.yml)',
       transferNoSettings: 'None of the selected files is a settings file (.yml)',
-      transferDownloadFailed: 'The browser did not save the exported files',
+      transferDownloadFailed: 'The browser did not save the exported file',
       poweredBy: 'Weather service powered by QWeather',
       tabAbout: 'About',
       aboutIntro: 'QWeather weather tool and composer weather chip for DSH.',
@@ -93,7 +93,7 @@ window.__ModuleLoader__.load({
       uiLangOf,
 
       // 关于页信息：发新版本时改这里（版本号与 package.json 保持一致）。
-      PLUGIN_VERSION: '0.1.0.261222',
+      PLUGIN_VERSION: '0.1.2.261223',
       // 关于页标题旁的发布阶段徽标（Alpha / Beta / 稳定版留空）。
       PLUGIN_STAGE: 'Alpha',
       PLUGIN_AUTHOR: 'LemonSSH',

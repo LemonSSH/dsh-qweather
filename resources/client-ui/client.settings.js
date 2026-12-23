@@ -1,7 +1,8 @@
 /**
  * dsh-qweather Web UI 模块：设置窗（shell.overlay，独立于天气小窗）。
  * 七个选项卡：显示 / 胶囊 / 位置 / 网络 / 凭据 / 维护 / 关于。保存写回 Host 的独立设置文件，
- * 界面不回读私钥；维护页显示保护状态，并可打开配置目录、导入 / 导出设置、清缓存与二次确认重置。
+ * 界面从不接触密钥文本；密钥文件与指纹的状态由 Host 实时复核，本机凭据被清理时在此确认后重置。
+ * 非界面通道的配置写入会挂在「待确认」列表里，须在这里人工点允许才生效。
  * 「胶囊」页可逐项开关胶囊上的图标 / 地区 / 温度 / 湿度 / AQI / 预警，并调整最大宽度与字号。
  */
 window.__ModuleLoader__.load({
@@ -12,11 +13,10 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     return function createSettings(runtime, format, icons, chrome, meta, transfer) {
-      const { T, patch, refresh, detectLocation, setWeatherOpen, setSettingsOpen, callJson, checkUpdate, locateLabel } = runtime
+      const { T, patch, refresh, detectLocation, setWeatherOpen, setSettingsOpen, callJson, checkUpdate, locateLabel, writeHeaders, setUiToken } = runtime
       const { importSettings: importSettingsFile, exportSettings: exportSettingsFile } = transfer
       const { FloatingWindow, useWindowChrome } = chrome
       const { GitHubIcon, PinIcon } = icons
-      const { readTextFile, sha256Hex } = format
       const { REFRESH_FALLBACK, PLUGIN_VERSION, PLUGIN_STAGE, PLUGIN_AUTHOR, PLUGIN_REPO, QWEATHER_ATTRIBUTION_URL, delay } = meta
 
       const EMPTY_FIELDS = {
@@ -24,11 +24,7 @@ window.__ModuleLoader__.load({
         projectId: '',
         keyId: '',
         developerId: '',
-        privateKey: '',
-        publicKey: '',
-        privateKeyPath: '',
-        privateKeyName: '',
-        publicKeyName: '',
+        publicKeyFingerprint: '',
         location: '',
         lang: 'zh',
         tempUnit: 'c',
@@ -64,9 +60,19 @@ window.__ModuleLoader__.load({
       const postJson = (path, payload) =>
         callJson(path, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json', ...writeHeaders() },
           body: payload === undefined ? '{}' : JSON.stringify(payload),
         })
+
+      /** 待确认写入的动作标识 → 界面文案。 */
+      const GATE_ACTION_LABELS = {
+        'settings.save': T.gateActionSave,
+        'settings.import': T.gateActionImport,
+        'settings.reset': T.gateActionReset,
+        'store.resetCredentials': T.gateActionCredReset,
+        'keys.generate': T.gateActionKeygen,
+        'keys.import': T.gateActionKeyImport,
+      }
 
       /** 外链兜底：只接受无用户信息的 https 绝对地址，避免远端 version.json 塞入危险协议或伪装域名。 */
       const safeReleaseUrl = (value) => {
@@ -91,9 +97,7 @@ window.__ModuleLoader__.load({
         const [ipProviderChoices, setIpProviderChoices] = React.useState(['auto', 'ipinfo', 'ipapi', 'ipapi-co', 'myip'])
         const [status, setStatus] = React.useState('')
         const [saving, setSaving] = React.useState(false)
-        const [hasKey, setHasKey] = React.useState(false)
         const [detail, setDetail] = React.useState(null)
-        const [publicPreview, setPublicPreview] = React.useState(null)
         const [cacheState, setCacheState] = React.useState({ busy: false, label: '' })
         const [resetState, setResetState] = React.useState({ busy: false, label: '', armed: false })
         const [dirState, setDirState] = React.useState({ busy: false, label: '' })
@@ -101,6 +105,10 @@ window.__ModuleLoader__.load({
         const [keyBusy, setKeyBusy] = React.useState(false)
         // 原生 confirm 被 webview 拦掉时，就地渲染同一套确认流程：{ message, yes, no }
         const [keyConfirm, setKeyConfirm] = React.useState(null)
+        // 待确认的外部写入请求（Agent / 脚本通道发起的），来自 /qweather/gate/pending。
+        const [gateItems, setGateItems] = React.useState([])
+        // 本机凭据重置按钮的二次确认状态。
+        const [keyResetState, setKeyResetState] = React.useState({ busy: false, label: '', armed: false })
         const privateInput = React.useRef(null)
         const publicInput = React.useRef(null)
         const importInput = React.useRef(null)
@@ -112,14 +120,13 @@ window.__ModuleLoader__.load({
             const payload = await callJson('/qweather/settings')
             setFields({
               ...(payload.fields ?? {}),
-              privateKey: '',
-              publicKey: '',
               httpProxyPassword: '',
               socks5ProxyPassword: '',
               httpProxyClearPassword: false,
               socks5ProxyClearPassword: false,
             })
-            setHasKey(Boolean(payload.hasPrivateKey))
+            // 界面通道凭据：之后的写请求带上它，人工点击不再触发额外门槛。
+            setUiToken(payload.uiToken)
             setDetail(payload)
             if (Array.isArray(payload.refreshChoices) && payload.refreshChoices.length) setChoices(payload.refreshChoices)
             if (Array.isArray(payload.hourlyChoices) && payload.hourlyChoices.length) setHourlyChoices(payload.hourlyChoices)
@@ -130,6 +137,16 @@ window.__ModuleLoader__.load({
             if (Array.isArray(payload.ipProviderChoices) && payload.ipProviderChoices.length) setIpProviderChoices(payload.ipProviderChoices)
           } catch {
             setFields({ ...EMPTY_FIELDS })
+          }
+        }, [])
+
+        /** 外部写入的待确认列表：设置窗打开期间每 3 秒轮询一次。 */
+        const pollGate = React.useCallback(async () => {
+          try {
+            const payload = await callJson('/qweather/gate/pending')
+            setGateItems(Array.isArray(payload?.pending) ? payload.pending : [])
+          } catch {
+            // 轮询失败保持上次状态。
           }
         }, [])
 
@@ -149,10 +166,19 @@ window.__ModuleLoader__.load({
             setTransferState({ busy: false, action: '', status: '' })
             setKeyBusy(false)
             setKeyConfirm(null)
+            setKeyResetState({ busy: false, label: '', armed: false })
             patch({ update: { busy: false, result: null, error: '', checkedAt: 0 } })
             loadDetail()
+            void pollGate()
           }
-        }, [open, loadDetail])
+        }, [open, loadDetail, pollGate])
+
+        // 设置窗打开期间轮询「待确认的外部写入」。
+        React.useEffect(() => {
+          if (!open) return undefined
+          const timer = window.setInterval(() => void pollGate(), 3000)
+          return () => window.clearInterval(timer)
+        }, [open, pollGate])
 
         if (!open) return null
 
@@ -166,63 +192,71 @@ window.__ModuleLoader__.load({
           })
         }
 
-        /** 读取用户选中的文件并校验 PEM 头；取消 / 格式错误 / 读取失败都返回 null。 */
-        const pickFile = async (event, pattern, wrongText) => {
+        /**
+         * 把选中的文件读成文本：界面只走内容通道，本机绝对路径不进界面、不进请求。
+         */
+        const readTextFile = (file) =>
+          new Promise((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(String(reader.result ?? ''))
+            reader.onerror = () => reject(reader.error ?? new Error(String(file.name)))
+            reader.readAsText(file)
+          })
+
+        /**
+         * 导入密钥：读出密钥文本交给 Host，校验通过后由 Host 落成配置目录里的标准文件。
+         * 私钥文本只在本次请求里出现：不进界面状态、不进设置、不回显。
+         */
+        const importKeyFile = (kind) => async (event) => {
           const file = event.target.files?.[0]
           event.target.value = ''
-          if (!file) return null
+          if (!file) return
+          setKeyBusy(true)
+          setStatus(T.importingKey ?? T.importing)
           try {
             const text = await readTextFile(file)
-            if (!pattern.test(text)) {
-              setStatus(wrongText)
-              return null
+            const payload = kind === 'private' ? { privateKey: text } : { publicKey: text }
+            const result = await postJson('/qweather/keys/import', payload)
+            if (result.ok) {
+              setStatus(`${T.keyImported}：${file.name}`)
+              await loadDetail()
+              await refresh()
+            } else if (result.needsBrowserConfirm) {
+              noteBrowserConfirm(result)
+            } else {
+              setStatus(String(result.error ?? T.unavailable))
             }
-            return { text, name: file.name, path: file.path || '' }
           } catch (cause) {
-            setStatus(`${T.fileNotRead}：${cause?.message ?? cause}`)
-            return null
+            setStatus(cause?.message ?? String(cause))
+          } finally {
+            setKeyBusy(false)
           }
         }
 
-        const importPrivateKey = async (event) => {
-          const picked = await pickFile(event, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, T.keyFormatWrong)
-          if (!picked) return
-          const location = picked.path || picked.name
-          setFields((current) => ({ ...(current ?? {}), privateKey: picked.text, privateKeyPath: '', privateKeyName: location }))
-          setHasKey(true)
-          setStatus(`${T.keyImported}：${location}`)
-        }
-
-        const importPublicKey = async (event) => {
-          const picked = await pickFile(event, /-----BEGIN PUBLIC KEY-----/, T.publicFormatWrong)
-          if (!picked) return
-          const location = picked.path || picked.name
-          setFields((current) => ({ ...(current ?? {}), publicKey: picked.text, publicKeyName: location }))
-          setPublicPreview({ name: picked.name, path: picked.path, fingerprint: await sha256Hex(picked.text.trim()) })
-          setStatus(`${T.publicImported}：${location}`)
-        }
-
         /**
-         * 一键生成：先让 Host 检查是否已有密钥；needsConfirm 时先问是否覆盖配置，
-         * 取消则再问是否仅生成文件（不导入配置）。Host 负责写 PEM 文件与导入设置。
+         * 一键生成密钥对：Host 把密钥按标准文件名写进配置目录、登记公钥指纹，
+         * 并把公钥复制一份 .txt 到桌面方便上传控制台。已有记录时先确认是否覆盖。
          */
         const generateKeypair = async () => {
-          const run = async (overwrite, filesOnly = false) => {
+          const run = async (overwrite) => {
             setKeyBusy(true)
             setStatus(T.generating)
             try {
-              const result = await postJson('/qweather/keys/generate', { overwrite, filesOnly })
+              const result = await postJson('/qweather/keys/generate', { overwrite })
               if (result.needsConfirm) {
                 setStatus('')
                 return result
               }
+              if (result.needsBrowserConfirm) {
+                setStatus(T.browserConfirmPending)
+                void pollGate()
+                return result
+              }
               if (result.ok) {
-                const label = filesOnly ? T.keyFilesOnlyGenerated : T.keyGenerated
-                setStatus(`${label}：${result.privateKeyName} / ${result.publicKeyName}`)
-                if (!filesOnly) {
-                  await loadDetail()
-                  await refresh()
-                }
+                const desktop = result.desktopCopy ? `（${T.desktopCopied}）` : ''
+                setStatus(`${T.keyGenerated}${desktop}`)
+                await loadDetail()
+                await refresh()
               } else {
                 setStatus(String(result.error ?? T.unavailable))
               }
@@ -236,17 +270,11 @@ window.__ModuleLoader__.load({
           }
           const first = await run(false)
           if (!first?.needsConfirm) return
-          const overwrite = async () => {
-            await run(true)
-          }
-          const filesOnly = async () => {
-            await run(false, true)
-          }
+          const overwrite = async () => run(true)
           const cancelled = () => setStatus(T.generateKeyCancelled)
 
           if (typeof window.confirm === 'function') {
             if (window.confirm(T.generateKeyConfirm)) await overwrite()
-            else if (window.confirm(T.generateKeyFilesOnlyConfirm)) await filesOnly()
             else cancelled()
             return
           }
@@ -256,19 +284,51 @@ window.__ModuleLoader__.load({
               setKeyConfirm(null)
               await overwrite()
             },
-            no: () =>
-              setKeyConfirm({
-                message: T.generateKeyFilesOnlyConfirm,
-                yes: async () => {
-                  setKeyConfirm(null)
-                  await filesOnly()
-                },
-                no: () => {
-                  setKeyConfirm(null)
-                  cancelled()
-                },
-              }),
+            no: () => {
+              setKeyConfirm(null)
+              cancelled()
+            },
           })
+        }
+
+        /** 待确认写入的人工裁决：允许 / 拒绝都只影响这一条一次性凭据。 */
+        const gateDecide = async (id, accept) => {
+          try {
+            await postJson('/qweather/gate/confirm', { id, accept })
+            await pollGate()
+          } catch (cause) {
+            setStatus(cause?.message ?? String(cause))
+          }
+        }
+
+        /** 本机凭据被清理后的重置：二次确认后删除本机密钥条目并恢复出厂设置。 */
+        const resetLocalCreds = async () => {
+          if (!keyResetState.armed) {
+            setKeyResetState({ busy: false, label: T.storeKeyResetConfirm, armed: true })
+            window.setTimeout(() => setKeyResetState((current) => (current.armed ? { busy: false, label: '', armed: false } : current)), 4000)
+            return
+          }
+          setKeyResetState({ busy: true, label: T.resetting, armed: false })
+          try {
+            const result = await postJson('/qweather/store/reset-credentials')
+            if (result.ok) {
+              setKeyResetState({ busy: false, label: T.storeKeyResetDone, armed: false })
+              await delay(1600)
+              await loadDetail()
+              await refresh()
+            } else {
+              setKeyResetState({ busy: false, label: String(result.error ?? T.unavailable), armed: false })
+            }
+          } catch (cause) {
+            setKeyResetState({ busy: false, label: cause?.message ?? String(cause), armed: false })
+          }
+        }
+
+        /** 需要浏览器确认的写入结果统一提示。 */
+        const noteBrowserConfirm = (result) => {
+          setStatus(T.browserConfirmPending)
+          void pollGate()
+          return result
         }
 
         const save = async () => {
@@ -283,8 +343,8 @@ window.__ModuleLoader__.load({
           const missing = requiredFields
             .filter(([name]) => !String(fields[name] ?? '').trim())
             .map(([, label]) => label)
-          // 私钥同样是必填：本次导入的内容或之前已保存的都算。
-          if (!hasKey && !String(fields.privateKey ?? '').trim()) missing.push(T.privateKey)
+          // 私钥同样是必填：看 Host 实时回报的目录状态（导入或生成后即可通过）。
+          if (!detail?.hasPrivateKey && !String(fields.publicKeyFingerprint ?? detail?.publicKeyFingerprint ?? '').trim()) missing.push(T.privateKey)
           if (missing.length) {
             setStatus(`${T.requiredMissing}：${missing.join('、')}`)
             return
@@ -293,9 +353,7 @@ window.__ModuleLoader__.load({
           setStatus(T.saving)
           try {
             const payload = { ...fields }
-            if (!payload.privateKey) delete payload.privateKey
-            if (!payload.publicKey) delete payload.publicKey
-            // 代理密码只在本次新填或明确点「清除」时提交，留空表示保持已加密保存的密码不变。
+            // 代理密码只在本次新填或明确点「清除」时提交，留空表示保持已保存的密码不变。
             for (const kind of ['http', 'socks5']) {
               const passKey = `${kind}ProxyPassword`
               const clearKey = `${kind}ProxyClearPassword`
@@ -312,6 +370,8 @@ window.__ModuleLoader__.load({
               // 保存成功直接回到天气小窗，不用再手动关设置。
               setSettingsOpen(false)
               setWeatherOpen(true)
+            } else if (result.needsBrowserConfirm) {
+              noteBrowserConfirm(result)
             } else {
               setStatus(String(result.error ?? T.unavailable))
             }
@@ -373,7 +433,7 @@ window.__ModuleLoader__.load({
           }
         }
 
-        /** 导入设置：同时选中 .yml 与配套 .key，Host 解密后整体恢复并热更新。 */
+        /** 导入设置：选中导出 .yml，未通过来源校验时需二次确认，Host 校验后写回并热更新。 */
         const importFromFiles = async (event) => {
           // 先把 FileList 拷成数组再清空 input：直接清空可能让 live 的 FileList 一起变空。
           const files = Array.from(event.target.files ?? [])
@@ -392,14 +452,14 @@ window.__ModuleLoader__.load({
           })
         }
 
-        /** 导出设置：下载 .yml 与配套 .key 两个文件。 */
+        /** 导出设置：下载单份 .yml。 */
         const exportToFiles = async () => {
           setTransferState({ busy: true, action: 'export', status: T.exporting })
           const result = await exportSettingsFile()
           setTransferState({
             busy: false,
             action: '',
-            status: result.ok ? String(T.exported).replace('{n}', String(result.count)) : String(result.error ?? T.unavailable),
+            status: result.ok ? String(T.exported) : String(result.error ?? T.unavailable),
           })
         }
 
@@ -549,15 +609,13 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className, onClick, disabled: Boolean(disabled) }, label),
           )
 
-        const savedKeyPath = fields?.privateKeyName || fields?.privateKeyPath || ''
-        const hasKeySource = Boolean(fields?.privateKey || hasKey || savedKeyPath)
-        const keyStatus = hasKeySource
-          ? `${T.keyImported}${savedKeyPath ? `：${savedKeyPath}` : ''}`
-          : T.keyNotImported
-        const publicPath = fields?.publicKeyName || detail?.fields?.publicKeyName || ''
-        const fingerprint = publicPreview?.fingerprint || detail?.publicKeyFingerprint || ''
+        // 密钥不进配置也不进界面状态：文件与指纹的存在性由 Host 按目录约定实时探测。
+        const hasKeySource = Boolean(detail?.hasPrivateKey)
+        const hasPublicFile = Boolean(detail?.hasPublicKey)
+        const keyStatus = hasKeySource ? T.keyImported : T.keyNotImported
+        const fingerprint = detail?.publicKeyFingerprint || ''
         const keyPair = detail?.keyPair ?? 'unknown'
-        const showPair = !fields?.publicKey && keyPair !== 'unknown'
+        const showPair = keyPair !== 'unknown'
 
         // 「归因·和风天气」区块的接口归因原文：只留空气质量接口的 attributions 原样去重，
         // 预警归因随预警数据展示在天气小窗预警区末尾；规范链接不再重复列出。
@@ -645,6 +703,39 @@ window.__ModuleLoader__.load({
               { className: 'qw-tab-panel' },
               !fields ? h('div', { className: 'qw-note' }, T.loading) : null,
 
+              // 外部通道（脚本 / Agent）发起的配置写入：必须在界面里逐条人工点确认。
+              gateItems.length
+                ? h(
+                    'div',
+                    { className: 'qw-note qw-gate-banner', key: 'gate-banner' },
+                    h('div', null, T.gatePending),
+                    ...gateItems.map((item) =>
+                      h(
+                        'div',
+                        { className: 'qw-file-row', key: item.id },
+                        h('span', null, GATE_ACTION_LABELS[item.action] ?? item.action),
+                        h('button', { type: 'button', className: 'qw-button', onClick: () => gateDecide(item.id, true) }, T.gateAllow),
+                        h('button', { type: 'button', className: 'qw-button qw-danger', onClick: () => gateDecide(item.id, false) }, T.gateDeny),
+                      ),
+                    ),
+                  )
+                : null,
+
+              // 本机凭据被清理 / 换了系统用户：读取已被 fail-closed，只能人工重置。
+              detail?.store?.needsKeyReset
+                ? h(
+                    'div',
+                    { className: 'qw-note qw-error', key: 'key-reset-banner' },
+                    h('div', null, T.storeKeyResetNeeded),
+                    actionRow(
+                      resetLocalCreds,
+                      keyResetState.busy,
+                      keyResetState.label || T.storeKeyResetAction,
+                      'qw-button qw-danger',
+                    ),
+                  )
+                : null,
+
               fields && state.tab === 'credentials'
                 ? h(
                     'div',
@@ -710,10 +801,10 @@ window.__ModuleLoader__.load({
                           )
                         : null,
                       h('span', { className: hasKeySource ? undefined : 'qw-error' }, keyStatus),
-                      publicPath ? h('span', null, `${T.publicImported}：${publicPath}`) : null,
+                      hasPublicFile && !hasKeySource ? h('span', { className: 'qw-note' }, T.publicOnlyHint) : null,
                       fingerprint ? h('span', { className: 'qw-fingerprint' }, `${T.publicFingerprint}：${fingerprint}`) : null,
-                      keyFileInput(privateInput, importPrivateKey),
-                      keyFileInput(publicInput, importPublicKey),
+                      keyFileInput(privateInput, importKeyFile('private')),
+                      keyFileInput(publicInput, importKeyFile('public')),
                     ),
                     h('div', { className: 'qw-note qw-req-note' }, h('span', { className: 'qw-req' }, '*'), ' ', T.requiredNote),
                   )
@@ -936,17 +1027,17 @@ window.__ModuleLoader__.load({
                 ? h(
                     'div',
                     { className: 'qw-form' },
-                    // 路径不再上屏（设置文件与配套文件都只说"在目录里"）：想核对就一键打开目录。
+                    // 路径不再上屏：想核对就一键打开目录。
                     detail?.store?.error
                       ? h('div', { className: 'qw-note qw-error' }, detail.store.error)
                       : null,
                     detail?.store?.available
-                      ? h('div', { className: 'qw-note' }, detail.store.encrypted ? T.storeSealed : T.storeSealPending)
+                      ? h('div', { className: 'qw-note' }, detail.store.verified ? T.storeSealed : T.storeSealPending)
                       : null,
                     detail?.store?.available
                       ? actionRow(openStoreDir, dirState.busy, dirState.label || T.openStoreDir)
                       : null,
-                    // 导入 / 导出：沿用设置文件的 .yml + .key 形态，导入后立即热更新。
+                    // 导入 / 导出：导出单份 .yml，导入后立即热更新。
                     h('div', { className: 'qw-note' }, T.transferHint),
                     h(
                       'div',
@@ -963,8 +1054,7 @@ window.__ModuleLoader__.load({
                       ),
                       h('input', {
                         type: 'file',
-                        multiple: true,
-                        accept: '.yml,.yaml,.key,.txt',
+                        accept: '.yml,.yaml',
                         ref: importInput,
                         onChange: importFromFiles,
                         style: { display: 'none' },

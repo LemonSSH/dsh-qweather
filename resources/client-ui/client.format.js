@@ -150,16 +150,6 @@ window.__ModuleLoader__.load({
         })
       }
 
-      /** 公钥指纹：与控制台凭据页显示的 SHA256 对照用。 */
-      async function sha256Hex(text) {
-        try {
-          const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-          return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-        } catch {
-          return ''
-        }
-      }
-
       /** 两点间大圆距离（公里）。 */
       function distanceKm(from, to) {
         const lat1 = Number(from?.lat)
@@ -177,7 +167,7 @@ window.__ModuleLoader__.load({
       /** 上级地名（省 / 市）去空去重后拼成一行副标题。 */
       const placeSub = (place) => [...new Set([place?.adm1, place?.adm2].filter(Boolean))].join(' / ')
 
-      return { toDisplayTemp, degree, degRange, updatedClock, alertTime, percentOf, aqiColor, valueOf, pollutantLabel, uvLevel, readTextFile, sha256Hex, distanceKm, placeSub }
+      return { toDisplayTemp, degree, degRange, updatedClock, alertTime, percentOf, aqiColor, valueOf, pollutantLabel, uvLevel, readTextFile, distanceKm, placeSub }
     }
   },
 })

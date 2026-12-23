@@ -1,59 +1,28 @@
 /**
  * dsh-qweather Web UI 模块：设置导入 / 导出（维护页与首次使用界面共用）。
- *
- * 导出的文件沿用插件受保护设置文件的形态：一份 `.yml` + 一份同名 `.key`。
- * 界面把两份文本分别下载；导入时让用户一次选中这两个文件，按扩展名 / 内容区分，
- * 交给 Host 解密并写回当前 profile。
+ * 导出文件是自包含的单份 .yml；导入只收这种文件，其余（包括任何旧版格式）由 Host 判非法。
  */
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
   chunk: 'client.transfer.js',
   factory() {
     return function createTransfer(runtime, format, meta) {
-      const { T, callJson, refresh } = runtime
+      const { T, callJson, refresh, writeHeaders } = runtime
       const { readTextFile } = format
-      const { delay } = meta
 
-      /** POST 同源路由；HTTP 失败由 callJson 抛错，调用方统一转成提示。 */
+      /** POST 同源路由；写请求带界面令牌，人工点击通道不触发额外门槛。 */
       const postJson = (path, payload) =>
         callJson(path, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json', ...writeHeaders() },
           body: JSON.stringify(payload ?? {}),
         })
 
-      /** 配套密钥文件是一行固定长度的 base64；用它兜住被改名的 .key。 */
-      const looksLikeKey = (text) => /^[A-Za-z0-9+/]{43}=$/.test(String(text ?? '').trim())
-
-      /** 设置文件是若干 `key: value` 行（前面可有注释），认 payload / v / 普通字段。 */
-      const looksLikeSettings = (text) =>
-        /(^|\n)\s*(payload:|v:\s*\d+|[A-Za-z][A-Za-z0-9_]*:\s)/.test(String(text ?? ''))
-
-      /** 逐个读取用户选中的文件；路径只在 Electron 里可用，用于还原源 profile 上下文。 */
-      async function readFiles(list) {
-        const entries = []
-        for (const file of Array.from(list ?? [])) {
-          if (!file) continue
-          entries.push({
-            name: String(file.name ?? ''),
-            path: String(file.path ?? ''),
-            text: await readTextFile(file),
-          })
-        }
-        return entries
-      }
-
-      /** 从选中的文件里挑出设置文件与配套密钥文件；扩展名优先，再看内容。 */
-      function splitFiles(entries) {
-        if (!entries.length) return { error: T.transferPickFiles ?? '' }
-        const isSettings = (entry) =>
-          !looksLikeKey(entry.text) && (/\.(ya?ml)$/i.test(entry.name) || looksLikeSettings(entry.text))
-        const yml = entries.find(isSettings)
-        if (!yml) return { error: T.transferNoSettings ?? T.transferPickFiles ?? '' }
-        const key = entries.find(
-          (entry) => entry !== yml && (/\.key$/i.test(entry.name) || looksLikeKey(entry.text)),
-        )
-        return { yml, key: key ?? null }
+      /** 从选中的文件里取设置文件：导入框只放行 .yml/.yaml，选中即取第一个。 */
+      function pickSettingsFile(files) {
+        const file = Array.from(files ?? [])[0]
+        if (!file) return null
+        return { file, name: String(file.name ?? '') }
       }
 
       /** 触发一次文本文件下载；浏览器不支持 Blob URL 时返回 false。 */
@@ -79,22 +48,18 @@ window.__ModuleLoader__.load({
         return true
       }
 
-      /** 导入：选中 .yml（与受保护时的 .key）→ Host 解密写回 → 重取天气摘要。 */
+      /** 导入：选中导出 .yml → Host 校验并写回 → 重取天气摘要。 */
       async function importSettings(files) {
-        let entries
+        const picked = pickSettingsFile(files)
+        if (!picked) return { ok: false, error: T.transferNoSettings ?? T.transferPickFiles ?? '' }
+        let text
         try {
-          entries = await readFiles(files)
+          text = await readTextFile(picked.file)
         } catch (error) {
           return { ok: false, error: `${T.fileNotRead ?? 'Read failed'}: ${error?.message ?? error}` }
         }
-        const picked = splitFiles(entries)
-        if (picked.error) return { ok: false, error: picked.error }
         try {
-          const result = await postJson('/qweather/settings/import', {
-            yml: picked.yml.text,
-            key: picked.key?.text ?? '',
-            sourcePath: picked.yml.path,
-          })
+          const result = await postJson('/qweather/settings/import', { yml: text })
           // 导入成功后 Host 已热更新设置：重取一次摘要，界面立即变成已配置状态。
           if (result.ok) await refresh()
           return result
@@ -103,18 +68,16 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** 导出：Host 生成加密文本，界面把 .yml 与 .key 各下载一次。 */
+      /** 导出：Host 生成设置文本，界面下载单份 .yml。 */
       async function exportSettings() {
         try {
-          // 导出不需要请求体：路由只读当前设置并生成两个文件。
-          const result = await callJson('/qweather/settings/export', { method: 'POST' })
+          // 导出不需要参数；仍按 POST + JSON 发起以通过写接口的同源校验。
+          const result = await postJson('/qweather/settings/export', {})
           if (!result.ok) return result
           const files = Array.isArray(result.files) ? result.files : []
           let saved = 0
           for (const file of files) {
             if (downloadTextFile(file.name, file.content)) saved += 1
-            // 连续两次下载之间留一点间隔，避免浏览器把第二次当成自动下载拦掉。
-            await delay(160)
           }
           return saved ? { ok: true, count: saved } : { ok: false, error: T.transferDownloadFailed ?? '' }
         } catch (error) {
@@ -122,7 +85,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return { importSettings, exportSettings, splitFiles, downloadTextFile }
+      return { importSettings, exportSettings, downloadTextFile }
     }
   },
 })

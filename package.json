@@ -1,6 +1,6 @@
 {
   "name": "@LemonSSH/dsh-qweather",
-  "version": "0.1.0+261222",
+  "version": "0.1.2+261223",
   "private": true,
   "author": "LemonSSH",
   "license": "MIT",
@@ -21,6 +21,7 @@
   "files": [
     "index.js",
     "resources/index-part/*.js",
+    "resources/index-part/*.ps1",
     "resources/client-ui/*.js",
     "dsh-qweather.patch.yml",
     "locale/*.json",

@@ -4,7 +4,7 @@
  * 以前这些中文串硬编码在 routes / store / request / location / auth / summary 里，
  * 英文界面下照样冒中文。现在统一按插件「语言」设置（settings.apiLang）取
  * locale/<lang>.json 的 msg 与 codes 段：**中文为主**（源文件是 locale/zh-cn.json，
- * 语言码仍是 `zh`，与 zh-tw.json 对称），
+ * 语言码仍是 `zh`，文件名与 zh-tw.json 相对应），
  * en.json 同步翻译；缺语言回退 zh，缺键回退键名，永远不返回 undefined。
  *
  * 只收「人看得到的提示」；工具报告（reports.js / fetch.js / location.js 的地点提示等）

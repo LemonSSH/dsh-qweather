@@ -33,7 +33,7 @@ export function fetchDirect(url, { headers = {}, timeout = 5000 } = {}) {
       reject(error)
       return
     }
-    // 直连只用于公网 GeoIP 服务，强制 https，避免明文泄露本机公网 IP。
+    // 直连只用于公网 GeoIP 服务，强制 https。
     if (target.protocol !== 'https:') {
       reject(new Error('direct fetch requires https'))
       return

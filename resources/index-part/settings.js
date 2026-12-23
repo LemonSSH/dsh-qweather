@@ -2,6 +2,7 @@
  * dsh-qweather Host 模块：设置读取与归一化。
  * 独立设置文件（dsh-qweather-userprofile.yml）里的原始字段在这里变成运行期 settings 对象。
  */
+import { existsSync } from 'node:fs'
 import {
   DEFAULTS,
   REFRESH_CHOICES,
@@ -19,6 +20,7 @@ import {
 import { msg } from './texts.js'
 import { normalizeApiHost, normalizeSecureUrl } from './url-guard.js'
 import { parseProxyUrl, cleanProxyUrl, MAX_AUTH_LENGTH } from './proxy.js'
+import { keyPairPaths } from './store.js'
 
 /** 跟随系统：用运行环境（Node/OS）的 locale 决定，中文再按字形分流。 */
 function systemLang() {
@@ -89,7 +91,10 @@ export function normalizeHost(value, options = {}) {
   return normalizeApiHost(value, options)
 }
 
-export function readSettings(config) {
+/**
+ * 归一化设置。storePath 用于把密钥对还原成配置目录里的标准位置：密钥文件从不写进配置正文。
+ */
+export function readSettings(config, storePath = '') {
   const raw = config && typeof config === 'object' ? config : {}
   const lang = asText(raw.lang, 'auto').toLowerCase()
   const allowFakeIp = raw.allowFakeIp !== false
@@ -106,16 +111,18 @@ export function readSettings(config) {
   })
   const httpAuth = proxyAuth(raw.httpProxyUsername, raw.httpProxyPassword, legacyHttp)
   const socks5Auth = proxyAuth(raw.socks5ProxyUsername, raw.socks5ProxyPassword, legacySocks5)
+  // 密钥对按目录约定还原：文件在才算有，正文里的历史路径字段不采信。
+  const pair = storePath ? keyPairPaths(storePath) : { private: '', public: '' }
+  const privateKeyPath = pair.private && existsSync(pair.private) ? pair.private : ''
+  const publicKeyPath = pair.public && existsSync(pair.public) ? pair.public : ''
   return {
     apiHost: normalizeHost(asText(raw.apiHost), { allowFakeIp }),
     projectId: asText(raw.projectId),
     keyId: asText(raw.keyId),
     developerId: asText(raw.developerId),
-    privateKey: asText(raw.privateKey),
-    privateKeyPath: asText(raw.privateKeyPath),
-    privateKeyName: asText(raw.privateKeyName),
-    publicKey: asText(raw.publicKey),
-    publicKeyName: asText(raw.publicKeyName),
+    privateKeyPath,
+    publicKeyPath,
+    publicKeyFingerprint: asText(raw.publicKeyFingerprint).toLowerCase(),
     location: asText(raw.location),
     lang,
     tempUnit: raw.tempUnit === 'f' ? 'f' : 'c',
@@ -162,6 +169,8 @@ const REQUIRED_TEXT_FIELDS = ['apiHost', 'projectId', 'keyId', 'developerId']
 
 export function missingSettings(settings) {
   const missing = REQUIRED_TEXT_FIELDS.filter((field) => !settings[field])
-  if (!settings.privateKey && !settings.privateKeyPath) missing.push(msg('needPrivateKey'))
+  // 私钥文件与公钥指纹齐备才算可用。
+  if (!settings.privateKeyPath) missing.push(msg('needPrivateKey'))
+  else if (!settings.publicKeyFingerprint) missing.push(msg('needKeyFingerprint'))
   return missing
 }

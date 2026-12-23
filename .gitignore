@@ -1,0 +1,55 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+yarn.lock
+package-lock.json
+pnpm-lock.yaml
+
+# Credentials, user settings and generated key pairs
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.secret
+secrets/
+dsh-qweather-userprofile.yml
+dsh-qweather-userprofile.key
+ed25519-private*.pem
+ed25519-public*.pem
+
+# Generated / local artifacts
+# Note: market/index.json is the published plugin-market index and is tracked on purpose.
+dist/
+build/
+out/
+coverage/
+.nyc_output/
+*.tgz
+*.zip
+
+# Logs and caches
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.cache/
+*.tsbuildinfo
+
+# Local working artifacts (agent scratch, selftest outputs, throwaway probes)
+.local-*
+
+# Editor and OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

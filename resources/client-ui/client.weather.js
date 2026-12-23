@@ -152,7 +152,7 @@ window.__ModuleLoader__.load({
         // 首次使用（还没有任何凭据）：界面只留「设置」与「导入设置」两个入口。
         const firstRun = Boolean(data) && data.configured === false
 
-        /** 首次使用 / 维护页共用：选中 .yml（与受保护时的 .key）后交给 Host 恢复设置。 */
+        /** 首次使用 / 维护页共用：选中导出 .yml 交给 Host 校验恢复；旧格式文件一律拒收。 */
         const runImport = async (event) => {
           // 先把 FileList 拷成数组再清空 input：直接清空可能让 live 的 FileList 一起变空。
           const files = Array.from(event.target.files ?? [])
@@ -357,8 +357,7 @@ window.__ModuleLoader__.load({
                 ),
                 h('input', {
                   type: 'file',
-                  multiple: true,
-                  accept: '.yml,.yaml,.key,.txt',
+                  accept: '.yml,.yaml',
                   ref: importInput,
                   onChange: runImport,
                   style: { display: 'none' },

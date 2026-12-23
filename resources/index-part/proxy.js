@@ -15,6 +15,7 @@ import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
 import tls from 'node:tls'
+import { CODEC_LOCAL } from './primitives.js'
 import { lookup as dnsLookup } from 'node:dns'
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib'
 import { USER_AGENT } from './constants.js'
@@ -83,13 +84,13 @@ export function parseProxyUrl(raw, kind = 'auto') {
     port,
     username,
     password,
-    auth: username || password ? `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` : '',
+    auth: username || password ? `Basic ${Buffer.from(`${username}:${password}`).toString(CODEC_LOCAL)}` : '',
   }
 }
 
 /**
  * 归一化自定义代理地址：去掉可能内嵌的 userinfo，只保留 scheme + host + port。
- * 凭据由独立的 httpProxy* / socks5Proxy* 字段分别保存（随设置文件整体加密），
+ * 凭据由独立的 httpProxy* / socks5Proxy* 字段分别保存，
  * 不进入代理地址，也不会在界面或日志里回显。
  */
 export function cleanProxyUrl(raw, kind = 'auto') {
@@ -105,7 +106,7 @@ export function proxyAuthHeader(username, password) {
   const pass = String(password ?? '')
   if (!user && !pass) return ''
   if (user.length > MAX_AUTH_LENGTH || pass.length > MAX_AUTH_LENGTH) return ''
-  return `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`
+  return `Basic ${Buffer.from(`${user}:${pass}`).toString(CODEC_LOCAL)}`
 }
 
 /** NO_PROXY：支持 `*`、`example.com`、`.example.com` 与可选端口。 */
@@ -399,7 +400,7 @@ function safeLookup(allowFakeIp) {
 
 /**
  * 发一次 GET：channel 为 null 时直接发起 https/http 请求（agent:false），
- * 否则在已建立的 CONNECT / SOCKS5 / TLS 通道上发送明文 HTTP 报文。
+ * 否则在已建立的 CONNECT / SOCKS5 / TLS 通道上发送 HTTP 报文。
  */
 export function sendRequest(channel, target, { headers = {}, timeout = 12_000, maxBytes = 2 * 1024 * 1024, allowFakeIp = false } = {}) {
   return new Promise((resolve, reject) => {

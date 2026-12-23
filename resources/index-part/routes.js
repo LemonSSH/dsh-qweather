@@ -1,12 +1,19 @@
 /**
  * dsh-qweather Host 模块：/qweather/* 同源 HTTP 路由。
  * 给 Web UI 提供摘要、设置读写（独立存储文件）、定位、语言文件，以及给 bot 的结构化汇总。
+ *
+ * 配置写操作的通道规则：
+ * - 设置页打开时随详情下发一枚界面令牌，写请求带回即视为人工点击通道；
+ * - 拿不到界面令牌的通道（脚本 / Agent）必须实时通过开发者校验，并且每次操作
+ *   还要在浏览器界面上点一次确认，确认是一次性的：通过后原样重试才会落盘；
+ * - 只读路由（摘要 / 设置查看 / 导出 / 定位等）不设此门槛。
  */
-import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto'
+import { createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join as joinPath } from 'node:path'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { QWeatherError, safeErrorText } from './errors.js'
 import { DEFAULTS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, ICON_STYLE_CHOICES, CHIP_MAX_WIDTH_CHOICES, CHIP_FONT_SIZE_CHOICES, CHIP_TEMP_MODE_CHOICES, IP_PROVIDER_CHOICES, NETWORK_MODE_CHOICES, PROXY_TYPE_CHOICES, localeFileOf } from './constants.js'
 import {
@@ -21,8 +28,21 @@ import {
 } from './settings.js'
 import { normalizeApiHost } from './url-guard.js'
 import { cleanProxyUrl, MAX_AUTH_LENGTH } from './proxy.js'
-import { loadPrivateKey, clearAuth, invalidKeyMessage } from './auth.js'
-import { readStore, writeStore, STORE_KEYS, RESET_VALUES, CREDENTIAL_FIELDS } from './store.js'
+import { clearAuth, fingerprintFromPrivateKey, invalidKeyMessage, loadPrivateKey } from './auth.js'
+import {
+  readStore,
+  writeStore,
+  resetCredentials,
+  STORE_KEYS,
+  RESET_VALUES,
+  CREDENTIAL_FIELDS,
+  KEYPAIR_PRIVATE_FILE,
+  KEYPAIR_PUBLIC_FILE,
+  ensureStoreDir,
+  keyPairPaths,
+} from './store.js'
+import { digestHex, isHexDigest } from './primitives.js'
+import { issueUiToken, isValidUiToken, authorizeConfigWrite, listPending, resolveChallenge, UI_TOKEN_HEADER } from './devgate.js'
 import { exportSettings, importSettings } from './transfer.js'
 import { cachedRequest } from './request.js'
 import { buildSummary } from './summary.js'
@@ -33,15 +53,14 @@ import { msg, setMessagesLang } from './texts.js'
 
 const ORIGIN = 'http://127.0.0.1'
 
-/** 一键生成的密钥对文件：沿用官方文档命名，与设置文件同目录。 */
-const GENERATED_PRIVATE_FILE = 'ed25519-private.pem'
-const GENERATED_PUBLIC_FILE = 'ed25519-public.pem'
+/** 公钥的桌面副本（txt），方便直接上传到和风控制台。 */
+const DESKTOP_PUBLIC_FILE = 'dsh-qweather-public.txt'
 
 /** 由部署/运行时控制、不接受 Web UI 编辑的字段。 */
 const NON_EDITABLE_FIELDS = new Set(['range', 'tokenTtlSeconds', 'timeoutMs', 'updateUrl'])
 const EDITABLE_FIELDS = STORE_KEYS.filter((field) => !NON_EDITABLE_FIELDS.has(field))
-/** 回传给 Web UI 的字段：排除私钥与代理密码，密码只给布尔状态。 */
-const SECRET_FIELDS = new Set(['privateKey', 'publicKey', 'httpProxyPassword', 'socks5ProxyPassword'])
+/** 回传给 Web UI 的字段：代理密码不回传，只给是否已设置的状态。 */
+const SECRET_FIELDS = new Set(['httpProxyPassword', 'socks5ProxyPassword'])
 const PUBLIC_FIELDS = EDITABLE_FIELDS.filter((field) => !SECRET_FIELDS.has(field))
 
 /** 每个可编辑字段的归一化：返回 undefined 表示该值不写入。 */
@@ -76,6 +95,11 @@ const FIELD_NORMALIZERS = {
   socks5ProxyUsername: (value) => (typeof value === 'string' ? value.trim() : undefined),
   socks5ProxyPassword: (value) => (typeof value === 'string' ? value : undefined),
   allowFakeIp: (value) => value !== false,
+  publicKeyFingerprint: (value) => {
+    const text = String(value ?? '').trim().toLowerCase()
+    if (!text) return ''
+    return isHexDigest(text) ? text : undefined
+  },
 }
 
 function sendJson(response, status, value) {
@@ -98,9 +122,10 @@ function isLoopbackHostname(hostname) {
 /**
  * 写接口的 CSRF 校验：
  * 1. 请求必须打到本机回环 Host（不是 0.0.0.0 / 局域网 IP）；
- * 2. 带 Origin 时，来源必须是本机回环页面，且 Sec-Fetch-Site 不能是 cross-site；
- * 3. 无 Origin 的非浏览器请求必须带 application/json（跨站简单表单无法构造），
- *    这样既兼容本地脚本/bot，也不放行来自恶意网页的 form/图片请求。
+ * 2. 带 Origin 时，来源必须是本机回环页面且 host:port 与请求 Host 完全一致
+ *    （localhost 上其它端口的页面也算跨源），Sec-Fetch-Site 不能是 cross-site；
+ * 3. 所有写请求都必须带 application/json（跨站简单表单无法构造），
+ *    这样既兼容本地脚本/bot，也不放行来自恶意网页或本机其它端口页面的 form/图片请求。
  */
 function isTrustedWriteRequest(request) {
   const rawHost = String(request.headers.host ?? '')
@@ -117,7 +142,8 @@ function isTrustedWriteRequest(request) {
       return false
     }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
-    return isLoopbackHostname(parsed.hostname)
+    if (!isLoopbackHostname(parsed.hostname)) return false
+    if (String(parsed.host).toLowerCase() !== rawHost.toLowerCase()) return false
   }
   if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'same-site' && fetchSite !== 'none') return false
   return String(request.headers['content-type'] ?? '').toLowerCase().includes('application/json')
@@ -174,7 +200,7 @@ function publicSettings(settings) {
   const missing = missingSettings(settings)
   const fields = Object.fromEntries(PUBLIC_FIELDS.map((field) => [field, settings[field]]))
   fields.apiLang = settings.apiLang
-  // 密码只保留「是否已设置」的状态，不回传给 Web UI（与私钥同一口径）。
+  // 密码只保留「是否已设置」的状态，不回传给 Web UI（与密钥路径同一口径）。
   fields.hasHttpProxyPassword = Boolean(settings.httpProxyPassword)
   fields.hasSocks5ProxyPassword = Boolean(settings.socks5ProxyPassword)
   return {
@@ -194,31 +220,24 @@ function publicSettings(settings) {
     ipProviderChoices: IP_PROVIDER_CHOICES,
     networkModeChoices: NETWORK_MODE_CHOICES,
     proxyTypeChoices: PROXY_TYPE_CHOICES,
-    hasPrivateKey: Boolean(settings.privateKey),
-    hasPublicKey: Boolean(settings.publicKey),
+    hasPrivateKey: Boolean(settings.privateKeyPath),
+    hasPublicKey: Boolean(settings.publicKeyPath),
   }
 }
 
-/** 控制台凭据页显示的是公钥内容（去掉首尾空白）的 SHA256，这里算同一份。 */
+/** 控制台凭据页显示的是公钥指纹；新格式直接记录在配置里，这里原样回传。 */
 function publicKeyFingerprint(settings) {
-  if (!settings.publicKey) return null
-  try {
-    return createHash('sha256').update(settings.publicKey.trim()).digest('hex')
-  } catch {
-    return null
-  }
+  return isHexDigest(settings.publicKeyFingerprint ?? '') ? settings.publicKeyFingerprint : null
 }
 
-/** 私钥与公钥是否配对：用私钥导出公钥，再和导入的公钥比较 SPKI。 */
+/** 私钥文件与配置记录的指纹是否自洽。 */
 async function keyPairStatus(state, settings) {
-  if (!settings.publicKey) return 'unknown'
+  if (!settings.privateKeyPath) return 'unknown'
   try {
-    const privateKey = await loadPrivateKey(state, settings)
-    const derived = createPublicKey(privateKey).export({ type: 'spki', format: 'der' })
-    const declared = createPublicKey(settings.publicKey).export({ type: 'spki', format: 'der' })
-    return Buffer.compare(derived, declared) === 0 ? 'match' : 'mismatch'
+    await loadPrivateKey(state, settings)
+    return 'match'
   } catch {
-    return 'unknown'
+    return 'mismatch'
   }
 }
 
@@ -247,17 +266,20 @@ async function readLocaleFile(lang) {
 }
 
 async function settingsDetail(state, settings, store) {
-  // 每次取详情都重读一次文件：这样保护状态与读取错误都是现场的，不是挂载时的快照。
+  // 每次取详情都重读一次文件：这样读取状态与错误都是现场的，不是挂载时的快照。
   const file = store?.path ? readStore(store.path) : null
   return {
     ...publicSettings(settings),
     publicKeyFingerprint: publicKeyFingerprint(settings),
     keyPair: await keyPairStatus(state, settings),
+    // 界面通道令牌：随详情下发，写请求带回即视为浏览器里的人工操作。
+    uiToken: issueUiToken(state),
     // 只暴露是否可用，不把本机绝对路径回传给 Web UI（避免路径信息泄露）。
     store: {
       available: Boolean(store?.path),
       error: file ? file.error : (store?.error ?? null),
-      encrypted: file ? file.encrypted === true : false,
+      verified: file ? file.encrypted === true : false,
+      needsKeyReset: file?.needsKeyReset === true,
     },
   }
 }
@@ -273,9 +295,9 @@ function commitStore(state, settings, store, patch, rewire) {
   try {
     writeStore(store.path, merged)
   } catch (error) {
-    return msg('writeStoreFailed', { reason: safeErrorText(error) })
+    return safeErrorText(error)
   }
-  Object.assign(settings, readSettings(merged))
+  Object.assign(settings, readSettings(merged, store.path))
   // 语言可能就在这次保存里改了：Host 提示语字典跟着设置走。
   setMessagesLang(settings.apiLang)
   if (rewire) {
@@ -295,6 +317,26 @@ async function resetSettings(hooks = {}) {
   if (!store?.path) return { ok: false, error: msg('noStoreDir') }
   const error = commitStore(state, settings, store, RESET_VALUES, true)
   return error ? { ok: false, error } : { ok: true, store: 'file' }
+}
+
+/**
+ * 本机凭据被清理 / 换机换用户后：读取会失败并要求人工确认。
+ * 这里只在用户点了「重置凭据」后执行：清除本机凭据 + 写回出厂设置。
+ */
+async function resetLocalCredentials(hooks = {}) {
+  const { state, settings, store } = hooks
+  if (!store?.path) return { ok: false, error: msg('noStoreDir') }
+  try {
+    resetCredentials(store.path)
+  } catch (error) {
+    return { ok: false, error: safeErrorText(error) }
+  }
+  Object.assign(settings, readSettings(RESET_VALUES, store.path))
+  setMessagesLang(settings.apiLang)
+  clearAuth(state)
+  state.cache.clear()
+  store.error = null
+  return { ok: true, store: 'file' }
 }
 
 async function saveSettings(patch, hooks = {}) {
@@ -331,7 +373,7 @@ async function saveSettings(patch, hooks = {}) {
     }
   }
   if (!Object.keys(next).length) return { ok: false, error: msg('nothingToSave') }
-  // 先验证密钥能被解析，免得存进去却签不了名。
+  // 先验证密钥文件可解析且指纹自洽，免得存进去却签不了名。
   const invalidKey = invalidKeyMessage(next)
   if (invalidKey) return { ok: false, error: invalidKey }
   if (!store?.path) return { ok: false, error: msg('noStoreDir') }
@@ -341,43 +383,80 @@ async function saveSettings(patch, hooks = {}) {
   return error ? { ok: false, error } : { ok: true, saved: Object.keys(next), store: 'file' }
 }
 
+/** 找一个可写的桌面目录：OneDrive 重定向的桌面优先，其次家目录桌面。 */
+function desktopDirectory() {
+  const candidates = []
+  if (process.env.ONEDRIVE) candidates.push(joinPath(process.env.ONEDRIVE, 'Desktop'))
+  if (process.env.USERPROFILE) candidates.push(joinPath(process.env.USERPROFILE, 'Desktop'))
+  candidates.push(joinPath(homedir(), 'Desktop'))
+  for (const dir of candidates) {
+    try {
+      if (existsSync(dir)) return dir
+    } catch {
+    }
+  }
+  return ''
+}
+
+/** 原子写密钥文件：先写同目录临时文件、收紧权限，再 rename 覆盖。 */
+async function writeKeyFile(path, content, mode) {
+  const tmp = `${path}.tmp`
+  try {
+    await writeFile(tmp, content, { encoding: 'utf8', mode })
+    if (process.platform !== 'win32') chmodSync(tmp, mode)
+    await rename(tmp, path)
+  } catch (error) {
+    try {
+      await unlink(tmp)
+    } catch {
+    }
+    throw error
+  }
+}
+
+async function readKeyFileMaybe(path) {
+  try {
+    return await readFile(path, 'utf8')
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null
+    throw error
+  }
+}
+
+/** 配置写入失败时把密钥文件恢复成改动前的样子（原来不存在则删掉）。 */
+async function restoreKeyFile(path, previous, mode) {
+  try {
+    if (previous === null) await unlink(path)
+    else await writeKeyFile(path, previous, mode)
+  } catch {
+  }
+}
+
 /**
- * 一键生成 Ed25519 密钥对：PEM 文件写到设置文件同目录，PEM 全文直接导入设置。
- * 配置文件里已有密钥（或目标文件已存在）时先返回 needsConfirm，不改动任何东西。
- * filesOnly=true 时不碰配置，只在同目录生成新 PEM；默认文件名被占用时自动加序号，
- * 避免覆盖可能仍在使用的旧文件。
- * 用 Node 的 ed25519 + PKCS#8/SPKI PEM，与官方文档的 OpenSSL 产物等价。
+ * 一键生成密钥对：密钥按目录约定的标准文件名写进配置目录，配置里只记录
+ * 公钥指纹（位置不进配置，目录约定就是位置）；公钥同时复制一份 .txt 到桌面，
+ * 方便直接上传到和风控制台，同名覆盖。
+ * 配置里已有指纹（或标准文件已存在）时先返回 needsConfirm，不改动任何东西。
  */
-async function generateKeyPair(overwrite, hooks = {}, filesOnly = false) {
+async function generateKeyPair(overwrite, hooks = {}) {
   const { state, settings, store } = hooks
   if (!store?.path) return { ok: false, error: msg('noStoreDir') }
-  const dir = dirname(store.path)
-
-  if (!filesOnly) {
-    const fileState = readStore(store.path)
-    if (fileState.error) return { ok: false, error: fileState.error }
-    const data = fileState.data ?? {}
-    const hasStoredPair = Boolean(
-      data.privateKey || data.privateKeyPath || data.privateKeyName || data.publicKey || data.publicKeyName,
-    )
-    const filesExist = existsSync(joinPath(dir, GENERATED_PRIVATE_FILE)) || existsSync(joinPath(dir, GENERATED_PUBLIC_FILE))
-    if ((hasStoredPair || filesExist) && overwrite !== true) {
-      return { ok: false, needsConfirm: true, error: msg('keyOverwriteNeeded') }
-    }
+  let pair
+  try {
+    ensureStoreDir(store.path)
+    pair = keyPairPaths(store.path)
+  } catch (error) {
+    return { ok: false, error: msg('keyWriteFailed', { reason: safeErrorText(error) }) }
   }
 
-  let privateName = GENERATED_PRIVATE_FILE
-  let publicName = GENERATED_PUBLIC_FILE
-  if (filesOnly) {
-    let index = 1
-    while (existsSync(joinPath(dir, privateName)) || existsSync(joinPath(dir, publicName))) {
-      index += 1
-      privateName = `ed25519-private-${index}.pem`
-      publicName = `ed25519-public-${index}.pem`
-    }
+  const fileState = readStore(store.path)
+  if (fileState.error) return { ok: false, error: fileState.error }
+  const data = fileState.data ?? {}
+  const hasStoredPair = Boolean(data.publicKeyFingerprint)
+  const filesExist = existsSync(pair.private) || existsSync(pair.public)
+  if ((hasStoredPair || filesExist) && overwrite !== true) {
+    return { ok: false, needsConfirm: true, error: msg('keyOverwriteNeeded') }
   }
-  const privatePath = joinPath(dir, privateName)
-  const publicPath = joinPath(dir, publicName)
 
   let material
   try {
@@ -389,49 +468,147 @@ async function generateKeyPair(overwrite, hooks = {}, filesOnly = false) {
     return { ok: false, error: msg('keyGenerateFailed', { reason: safeErrorText(error) }) }
   }
 
-  // 先落文件再写设置：设置里存的是 PEM 全文，文件只是留档与上传公钥用。
+  // 先落密钥文件、再写配置：任一步失败都还原密钥文件，不留半套记录。
+  let previous = null
   try {
-    await writeFile(privatePath, material.privateKey, { encoding: 'utf8', mode: 0o600 })
-    // 覆盖已有文件时 writeFile 的 mode 不会生效，先于其他文件写入收紧私钥权限。
-    if (process.platform !== 'win32') chmodSync(privatePath, 0o600)
-    await writeFile(publicPath, material.publicKey, { encoding: 'utf8', mode: 0o644 })
+    previous = {
+      private: await readKeyFileMaybe(pair.private),
+      public: await readKeyFileMaybe(pair.public),
+    }
+    await writeKeyFile(pair.private, material.privateKey, 0o600)
+    await writeKeyFile(pair.public, material.publicKey, 0o644)
   } catch (error) {
+    if (previous) {
+      await restoreKeyFile(pair.private, previous.private, 0o600)
+      await restoreKeyFile(pair.public, previous.public, 0o644)
+    }
     return { ok: false, error: msg('keyWriteFailed', { reason: safeErrorText(error) }) }
   }
 
-  // 仅生成模式：配置保持原样，不热更新、不清缓存，只把新文件名与指纹交回界面。
-  if (filesOnly) {
-    return {
-      ok: true,
-      filesOnly: true,
-      privateKeyName: privateName,
-      publicKeyName: publicName,
-      publicKeyFingerprint: createHash('sha256').update(material.publicKey.trim()).digest('hex'),
-      saved: [],
+  // 公钥副本上桌面：失败不阻断生成，只在结果里注明。
+  let desktopCopy = ''
+  try {
+    const desktop = desktopDirectory()
+    if (desktop) {
+      const target = joinPath(desktop, DESKTOP_PUBLIC_FILE)
+      await writeFile(target, material.publicKey, { encoding: 'utf8' })
+      desktopCopy = DESKTOP_PUBLIC_FILE
     }
+  } catch {
   }
 
-  const patch = {
-    privateKey: material.privateKey,
-    privateKeyPath: '',
-    privateKeyName: privateName,
-    publicKey: material.publicKey,
-    publicKeyName: publicName,
+  let fingerprint = ''
+  try {
+    fingerprint = fingerprintFromPrivateKey(createPrivateKey(material.privateKey))
+  } catch {
+    return { ok: false, error: msg('keyGenerateFailed', { reason: msg('formatInvalid') }) }
   }
+
+  const patch = { publicKeyFingerprint: fingerprint }
   const error = commitStore(state, settings, store, patch, true)
-  if (error) return { ok: false, error }
+  if (error) {
+    await restoreKeyFile(pair.private, previous?.private ?? null, 0o600)
+    await restoreKeyFile(pair.public, previous?.public ?? null, 0o644)
+    return { ok: false, error }
+  }
   return {
     ok: true,
-    privateKeyName: privateName,
-    publicKeyName: publicName,
-    publicKeyFingerprint: publicKeyFingerprint(settings),
+    publicKeyFingerprint: fingerprint,
+    desktopCopy,
     saved: Object.keys(patch),
   }
 }
 
+/** 把一段密钥文本规范成标准形态；解析不了返回 null。 */
+function normalizePem(text, kind) {
+  try {
+    if (kind === 'private') {
+      return createPrivateKey(text).export({ type: 'pkcs8', format: 'pem' }).toString('utf8')
+    }
+    return createPublicKey(text).export({ type: 'spki', format: 'pem' }).toString('utf8')
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 导入密钥对：前端只回传文本内容（不接受任何文件路径）。
+ * 校验通过后按目录约定落成标准文件名，配置只记录公钥实算指纹；
+ * 私钥文本不进配置、不回显、不落日志。成对导入时校验两者同出一对。
+ */
+async function importKeyPair(body, hooks = {}) {
+  const { state, settings, store } = hooks
+  if (!store?.path) return { ok: false, error: msg('noStoreDir') }
+  const privateText = typeof body.privateKey === 'string' ? body.privateKey : ''
+  const publicText = typeof body.publicKey === 'string' ? body.publicKey : ''
+  const hasPrivate = privateText.includes('PRIVATE KEY')
+  const hasPublic = publicText.includes('PUBLIC KEY')
+  if (!privateText.trim() && !publicText.trim()) return { ok: false, error: msg('keyNothingToImport') }
+  if (!hasPrivate && !hasPublic) return { ok: false, error: msg('privateKeyBad') }
+  let privatePem = ''
+  let publicPem = ''
+  if (hasPrivate) {
+    privatePem = normalizePem(privateText, 'private')
+    if (!privatePem) return { ok: false, error: msg('privateKeyBad') }
+    publicPem = createPublicKey(createPrivateKey(privatePem)).export({ type: 'spki', format: 'pem' }).toString('utf8')
+    if (hasPublic) {
+      const given = normalizePem(publicText, 'public')
+      if (!given) return { ok: false, error: msg('publicKeyBad') }
+      if (digestHex(createPublicKey(given).export({ type: 'spki', format: 'der' })) !==
+          digestHex(createPublicKey(publicPem).export({ type: 'spki', format: 'der' }))) {
+        return { ok: false, error: msg('authKeyMismatch') }
+      }
+    }
+  } else {
+    publicPem = normalizePem(publicText, 'public')
+    if (!publicPem) return { ok: false, error: msg('publicKeyBad') }
+    // 只补公钥时，目录里已有私钥必须与它相配，否则指纹会以私钥为准。
+    const existing = keyPairPaths(store.path)
+    if (existsSync(existing.private)) {
+      try {
+        const derived = createPublicKey(createPrivateKey(await readFile(existing.private, 'utf8')))
+          .export({ type: 'spki', format: 'pem' }).toString('utf8')
+        if (derived !== publicPem) return { ok: false, error: msg('authKeyMismatch') }
+      } catch {
+        return { ok: false, error: msg('privateKeyBad') }
+      }
+    }
+  }
+  let pair
+  try {
+    ensureStoreDir(store.path)
+    pair = keyPairPaths(store.path)
+  } catch (error) {
+    return { ok: false, error: msg('keyWriteFailed', { reason: safeErrorText(error) }) }
+  }
+  let previous = null
+  try {
+    previous = {
+      private: await readKeyFileMaybe(pair.private),
+      public: await readKeyFileMaybe(pair.public),
+    }
+    if (privatePem) await writeKeyFile(pair.private, privatePem, 0o600)
+    await writeKeyFile(pair.public, publicPem, 0o644)
+  } catch (error) {
+    if (previous) {
+      await restoreKeyFile(pair.private, previous.private, 0o600)
+      await restoreKeyFile(pair.public, previous.public, 0o644)
+    }
+    return { ok: false, error: msg('keyWriteFailed', { reason: safeErrorText(error) }) }
+  }
+  const fingerprint = digestHex(createPublicKey(publicPem).export({ type: 'spki', format: 'der' }))
+  const error = commitStore(state, settings, store, { publicKeyFingerprint: fingerprint }, true)
+  if (error) {
+    await restoreKeyFile(pair.private, previous?.private ?? null, 0o600)
+    await restoreKeyFile(pair.public, previous?.public ?? null, 0o644)
+    return { ok: false, error }
+  }
+  return { ok: true, importedPrivate: Boolean(privatePem), importedPublic: true, publicKeyFingerprint: fingerprint }
+}
+
 /**
  * 在系统文件管理器里打开独立设置文件所在目录。
- * 界面上不再展示设置文件与配套文件的完整路径，改为这个动作：路径不会经界面外泄，
+ * 界面上不再展示设置文件的完整路径，改为这个动作：路径不会经界面外泄，
  * 想看内容的人自己进目录。
  * Windows 的 explorer 成功时也会以非 0 退出，所以只认 spawn 是否真的起来，不看退出码。
  */
@@ -470,6 +647,8 @@ export function routeHandler(settings, state, store) {
     if (request.method !== 'GET' && request.method !== 'HEAD' && !isTrustedWriteRequest(request)) {
       return sendJson(response, 403, { ok: false, error: msg('invalidOrigin') })
     }
+    /** 配置写门槛：界面令牌直通；否则实时开发者校验 + 一次性浏览器确认。 */
+    const gate = (action, body) => authorizeConfigWrite(state, { headers: request.headers, action, body })
     try {
       if (pathname === '/qweather/bot') {
         if (request.method !== 'GET' && request.method !== 'POST') {
@@ -531,34 +710,75 @@ export function routeHandler(settings, state, store) {
       if (request.method === 'GET' && pathname === '/qweather/settings') {
         return sendJson(response, 200, await settingsDetail(state, settings, store))
       }
+      if (request.method === 'GET' && pathname === '/qweather/gate/pending') {
+        return sendJson(response, 200, { ok: true, pending: listPending(state) })
+      }
+      if (request.method === 'POST' && pathname === '/qweather/gate/confirm') {
+        // 确认动作本身必须是界面里的人工点击：只认携带有效令牌的回传通道。
+        if (!isValidUiToken(state, request.headers[UI_TOKEN_HEADER])) {
+          return sendJson(response, 403, { ok: false, error: msg('invalidUiToken') })
+        }
+        const body = await readJsonBody(request)
+        const handled = resolveChallenge(state, body.id, body.accept === true)
+        return sendJson(response, 200, { ok: handled })
+      }
       if (request.method === 'POST' && pathname === '/qweather/settings') {
         const patch = await readJsonBody(request)
+        const decision = await gate('settings.save', patch)
+        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
         return sendJson(response, 200, await saveSettings(patch, { state, settings, store }))
       }
-      // 导出：返回加密的 .yml 与配套 .key 文本，界面负责保存成两个文件。
       if (request.method === 'POST' && pathname === '/qweather/settings/export') {
+        const body = await readJsonBody(request)
+        const decision = await gate('settings.export', body)
+        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
         return sendJson(response, 200, await exportSettings({ settings, store, state }))
       }
-      // 导入：接收 .yml（与可选的 .key、源文件路径），解密后整体写回并热更新。
       if (request.method === 'POST' && pathname === '/qweather/settings/import') {
         const body = await readJsonBody(request)
+        const decision = await gate('settings.import', body)
+        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
         return sendJson(response, 200, await importSettings(body, { state, settings, store }))
       }
       if (request.method === 'POST' && pathname === '/qweather/cache/clear') {
+        const body = await readJsonBody(request)
+        const decision = await gate('cache.clear', body)
+        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
         const cleared = state.cache.size
         state.cache.clear()
         return sendJson(response, 200, { ok: true, cleared })
       }
       if (request.method === 'POST' && pathname === '/qweather/store/open') {
+        const body = await readJsonBody(request)
+        const decision = await gate('store.open', body)
+        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
         return sendJson(response, 200, await openStoreDirectory(store))
       }
       if (request.method === 'POST' && pathname === '/qweather/settings/reset') {
+        const body = await readJsonBody(request)
+        const decision = await gate('settings.reset', body)
+        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
         return sendJson(response, 200, await resetSettings({ state, settings, store }))
       }
-      // 一键生成 Ed25519 密钥对：写文件 + 直接导入设置；已有密钥时先返回 needsConfirm。
+      if (request.method === 'POST' && pathname === '/qweather/store/reset-credentials') {
+        const body = await readJsonBody(request)
+        const decision = await gate('store.resetCredentials', body)
+        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
+        return sendJson(response, 200, await resetLocalCredentials({ state, settings, store }))
+      }
+      // 一键生成密钥对：写文件 + 配置记录指纹；已有记录时先返回 needsConfirm。
       if (request.method === 'POST' && pathname === '/qweather/keys/generate') {
         const body = await readJsonBody(request)
-        return sendJson(response, 200, await generateKeyPair(body.overwrite === true, { state, settings, store }, body.filesOnly === true))
+        const decision = await gate('keys.generate', body)
+        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
+        return sendJson(response, 200, await generateKeyPair(body.overwrite === true, { state, settings, store }))
+      }
+      // 导入密钥对：只收密钥文本，落成目录约定的标准文件；私钥不落配置、不回显。
+      if (request.method === 'POST' && pathname === '/qweather/keys/import') {
+        const body = await readJsonBody(request)
+        const decision = await gate('keys.import', body)
+        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
+        return sendJson(response, 200, await importKeyPair(body, { state, settings, store }))
       }
       return sendJson(response, 404, { ok: false, error: msg('unknownRoute') })
     } catch (error) {
