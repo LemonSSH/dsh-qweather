@@ -23,11 +23,12 @@
  */
 import { readSettings } from './resources/index-part/settings.js'
 import { resolveStorePath, readStore } from './resources/index-part/store.js'
+import { probeKeystore } from './resources/index-part/keystore.js'
 import { migrateAtStartup } from './resources/index-part/legacy.js'
 import { clearAuth } from './resources/index-part/auth.js'
 import { toolDefinition } from './resources/index-part/tool.js'
 import { routeHandler } from './resources/index-part/routes.js'
-import { setMessagesLang } from './resources/index-part/texts.js'
+import { msg, setMessagesLang } from './resources/index-part/texts.js'
 
 export const name = 'qweather'
 export const inject = ['tools']
@@ -55,6 +56,9 @@ export function apply(ctx, _config) {
   const settings = readSettings(fileState.data ?? {}, store.path)
   // 提示语字典与界面文案用同一个语言设置，英文界面下不再冒中文提示。
   setMessagesLang(settings.apiLang)
+  // 启动链只做一次只读能力探测：首启尚无设置文件时也能提前显示凭据后端不可用。
+  const keystore = probeKeystore()
+  if (!keystore.available && !store.error) store.error = msg('keystoreUnavailable', { reason: keystore.reason })
   ctx.effect(
     () => ctx.tools.register(toolDefinition(state, settings)),
     'qweather: qweather tool',

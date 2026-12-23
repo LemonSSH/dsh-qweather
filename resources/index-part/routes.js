@@ -42,6 +42,7 @@ import {
   keyPairPaths,
 } from './store.js'
 import { digestHex, isHexDigest } from './primitives.js'
+import { probeKeystore } from './keystore.js'
 import { issueUiToken, isValidUiToken, authorizeConfigWrite, listPending, resolveChallenge, UI_TOKEN_HEADER } from './devgate.js'
 import { exportSettings, importSettings } from './transfer.js'
 import { cachedRequest } from './request.js'
@@ -267,7 +268,11 @@ async function readLocaleFile(lang) {
 
 async function settingsDetail(state, settings, store) {
   // 每次取详情都重读一次文件：这样读取状态与错误都是现场的，不是挂载时的快照。
+  const keystore = probeKeystore()
   const file = store?.path ? readStore(store.path) : null
+  const storeError = file ? file.error : (store?.error ?? null)
+  // 还没有设置文件时也要前置暴露凭据后端不可用，不等用户点保存/导入才发现。
+  const backendIssue = keystore.available ? null : msg('keystoreUnavailable', { reason: keystore.reason })
   return {
     ...publicSettings(settings),
     publicKeyFingerprint: publicKeyFingerprint(settings),
@@ -277,9 +282,15 @@ async function settingsDetail(state, settings, store) {
     // 只暴露是否可用，不把本机绝对路径回传给 Web UI（避免路径信息泄露）。
     store: {
       available: Boolean(store?.path),
-      error: file ? file.error : (store?.error ?? null),
+      error: storeError ?? backendIssue,
       verified: file ? file.encrypted === true : false,
       needsKeyReset: file?.needsKeyReset === true,
+      keystore: {
+        available: keystore.available,
+        backend: keystore.backend,
+        tool: keystore.tool,
+        code: keystore.code,
+      },
     },
   }
 }

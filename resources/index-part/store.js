@@ -246,6 +246,13 @@ export function failureText(error, key, params) {
   return OPEN_FAILURE.test(detail) ? msg(key, params) : safeErrorText(detail)
 }
 
+/** 包装凭据异常时保留机器可读 code，供上层区分工具缺失与后端不可用。 */
+function keystoreFailure(error, key) {
+  const wrapped = new Error(msg(key, { reason: safeErrorText(error) }))
+  wrapped.code = error?.code ?? 'KEYSTORE_UNAVAILABLE'
+  return wrapped
+}
+
 function protectStore(plain, key, storePath, alias) {
   const encoded = encodeLocal(Buffer.from(plain, 'utf8'))
   const fields = { v: STORE_VERSION, kid: alias }
@@ -353,7 +360,7 @@ export function readStore(path) {
       exists: true,
       data: null,
       encrypted: true,
-      error: msg('keystoreReadFailed', { reason: safeErrorText(error) }),
+      error: keystoreFailure(error, 'keystoreReadFailed').message,
       needsKeyReset: false,
     }
   }
@@ -373,17 +380,11 @@ export function readStore(path) {
 export function writeStore(path, raw) {
   const plain = stringifyStore(raw)
   const alias = credentialAlias(path)
-  // 配置目录可能还不存在（首次保存 / 刚迁移过来）：先保证目录存在。
-  try {
-    ensureStoreDir(path)
-  } catch (error) {
-    throw new Error(msg('storeWriteFailed', { reason: safeErrorText(error) }))
-  }
   let key = null
   try {
     key = readSecret(alias)
   } catch (error) {
-    throw new Error(msg('keystoreUnavailable', { reason: safeErrorText(error) }))
+    throw keystoreFailure(error, 'keystoreUnavailable')
   }
   let created = false
   if (!key) {
@@ -392,7 +393,7 @@ export function writeStore(path, raw) {
       writeSecret(alias, key)
       created = true
     } catch (error) {
-      throw new Error(msg('keystoreUnavailable', { reason: safeErrorText(error) }))
+      throw keystoreFailure(error, 'keystoreUnavailable')
     }
   }
   let text
@@ -409,6 +410,18 @@ export function writeStore(path, raw) {
       }
     }
     throw error
+  }
+  // 凭据就绪后才创建配置目录：后端不可用时不在 profile 下留下空目录。
+  try {
+    ensureStoreDir(path)
+  } catch (error) {
+    if (created) {
+      try {
+        removeSecret(alias)
+      } catch {
+      }
+    }
+    throw new Error(msg('storeWriteFailed', { reason: safeErrorText(error) }))
   }
   // 半截文件等于读不出来等于设置全丢，所以先写临时文件再 rename 覆盖。
   const tmp = `${path}.tmp`

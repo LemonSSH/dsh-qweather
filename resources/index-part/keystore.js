@@ -1,21 +1,88 @@
 /**
  * dsh-qweather Host 模块：操作系统托管存储的适配层（不回退、不自动重建）。
+ *
+ * 所有后端故障统一转成带机器可读 code 的 QWeatherError，并附经清洗的 stderr 摘要；
+ * 诊断日志只记录平台、工具、别名与 errno/status，绝不记录密钥、payload 或 stdout。
  */
 import { randomBytes } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { hostname, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { QWeatherError, safeErrorText } from './errors.js'
+import { msg } from './texts.js'
 import { decodeLocal, digestHex, encodeLocal } from './primitives.js'
 
 export const SECRET_BYTES = 16
 
 const ENTRY_PREFIX = 'dsh-qweather'
 const RUN_TIMEOUT_MS = 15_000
+const STDERR_DETAIL_MAX = 70
+const PROBE_TTL_MS = 30_000
 const HERE = dirname(fileURLToPath(import.meta.url))
 const WINDOWS_SCRIPT = join(HERE, 'keystore.win.ps1')
 
 let machineCache = null
+let probeCache = null
+
+function backendName() {
+  if (process.platform === 'win32') return 'windows-dpapi'
+  if (process.platform === 'darwin') return 'macos-keychain'
+  return 'linux-secret-service'
+}
+
+function toolName() {
+  if (process.platform === 'win32') return 'powershell.exe'
+  if (process.platform === 'darwin') return 'security'
+  return 'secret-tool'
+}
+
+/** 只取 stderr 的第一条有效行做诊断：绝不读 stdout（lookup 的 stdout 是密钥本身）。 */
+function stderrDetail(stderr) {
+  const line = String(stderr ?? '')
+    .split(/\r?\n/)
+    .map((part) => part.replace(/[\x00-\x1f\x7f]/g, ' ').trim())
+    .find(Boolean)
+  return line ? safeErrorText(line).slice(0, STDERR_DETAIL_MAX) : ''
+}
+
+function logVaultDiagnostic(facts) {
+  try {
+    console.warn('[dsh-qweather] keystore', JSON.stringify({ platform: process.platform, backend: backendName(), ...facts }))
+  } catch {
+    // 诊断日志失败不影响主流程。
+  }
+}
+
+function spawnFailure(op, file, error, alias = '') {
+  const missing = error?.code === 'ENOENT'
+  const code = missing ? 'KEYSTORE_TOOL_MISSING' : 'KEYSTORE_SPAWN_FAILED'
+  const reason = missing
+    ? msg('keystoreToolMissing', { tool: file })
+    : msg('keystoreSpawnFailed', { tool: file, reason: safeErrorText(error) })
+  logVaultDiagnostic({ op, tool: file, alias, code, errno: error?.code ?? '' })
+  return new QWeatherError(reason, code)
+}
+
+function commandFailure(op, result, file, alias = '') {
+  const detail = stderrDetail(result.stderr)
+  const hint = process.platform === 'linux' ? ` ${msg('keystoreBackendHint')}` : ''
+  const message = `vault-${op}:${result.status}${detail ? ` (${detail})` : ''}${hint}`
+  logVaultDiagnostic({ op, tool: file, alias, code: 'KEYSTORE_BACKEND_UNAVAILABLE', status: result.status, stderr: detail })
+  return new QWeatherError(message, 'KEYSTORE_BACKEND_UNAVAILABLE')
+}
+
+/**
+ * 返回结果判定。
+ * missingStatus：该平台「条目不存在」的退出码；此时 stderr 必须为空才按缺失处理，
+ * 因为 Linux 的 secret-tool 在 D-Bus / Secret Service 故障时常返回同样的 1，
+ * 但会往 stderr 打印原因。把它当后端故障（fail-closed）才不会误报「凭据缺失」。
+ */
+function checkResult(op, result, file, missingStatus = null, alias = '') {
+  if (missingStatus !== null && result.status === missingStatus && !stderrDetail(result.stderr)) return false
+  if (result.status !== 0) throw commandFailure(op, result, file, alias)
+  return true
+}
 
 export function machineTag() {
   if (machineCache) return machineCache
@@ -59,8 +126,9 @@ function runCommand(file, args, options = {}) {
     maxBuffer: 1 << 20,
     shell: false,
     env: { ...process.env, ...(options.env ?? {}) },
+    ...(options.input !== undefined ? { input: options.input } : {}),
   })
-  if (started.error) throw started.error
+  if (started.error) throw spawnFailure(options.op ?? 'run', file, started.error, options.alias)
   return started
 }
 
@@ -74,22 +142,19 @@ function normalizeStored(text) {
 /** @returns {Buffer|null} 不存在返回 null；后端异常时抛出，上层按失败处理。 */
 export function readSecret(alias) {
   if (process.platform === 'win32') {
-    const result = runCommand('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', WINDOWS_SCRIPT, 'read', alias])
-    if (result.status === 1) return null
-    if (result.status !== 0) throw new Error(`vault-read:${result.status}`)
-    return normalizeStored(String(result.stdout ?? '').replace(/\s+/g, ''))
+    const result = runCommand('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', WINDOWS_SCRIPT, 'read', alias], { alias })
+    if (checkResult('read', result, 'powershell.exe', 1, alias)) return normalizeStored(String(result.stdout ?? '').replace(/\s+/g, ''))
+    return null
   }
   if (process.platform === 'darwin') {
-    const result = runCommand('security', ['find-generic-password', '-s', ENTRY_PREFIX, '-a', alias, '-w'])
+    const result = runCommand('security', ['find-generic-password', '-s', ENTRY_PREFIX, '-a', alias, '-w'], { alias })
     // 44 = errSecItemNotFound（条目不存在）；其它非 0 视为后端异常，避免被误判为「凭据缺失」。
-    if (result.status === 44) return null
-    if (result.status !== 0) throw new Error(`vault-read:${result.status}`)
-    return normalizeStored(result.stdout)
+    if (checkResult('read', result, 'security', 44, alias)) return normalizeStored(result.stdout)
+    return null
   }
-  const result = runCommand('secret-tool', ['lookup', 'service', ENTRY_PREFIX, 'account', alias])
-  if (result.status === 1) return null
-  if (result.status !== 0) throw new Error(`vault-read:${result.status}`)
-  return normalizeStored(result.stdout)
+  const result = runCommand('secret-tool', ['lookup', 'service', ENTRY_PREFIX, 'account', alias], { op: 'read', alias })
+  if (checkResult('read', result, 'secret-tool', 1, alias)) return normalizeStored(result.stdout)
+  return null
 }
 
 export function writeSecret(alias, secret) {
@@ -98,40 +163,65 @@ export function writeSecret(alias, secret) {
     const result = runCommand(
       'powershell.exe',
       ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', WINDOWS_SCRIPT, 'write', alias],
-      { env: { DSH_QW_V: value } },
+      { env: { DSH_QW_V: value }, op: 'write', alias },
     )
-    if (result.status !== 0) throw new Error(`vault-write:${result.status}`)
+    checkResult('write', result, 'powershell.exe', null, alias)
     return
   }
   if (process.platform === 'darwin') {
-    const result = runCommand('security', ['add-generic-password', '-U', '-s', ENTRY_PREFIX, '-a', alias, '-w', value])
-    if (result.status !== 0) throw new Error(`vault-write:${result.status}`)
+    const result = runCommand('security', ['add-generic-password', '-U', '-s', ENTRY_PREFIX, '-a', alias, '-w', value], { op: 'write', alias })
+    checkResult('write', result, 'security', null, alias)
     return
   }
-  const result = spawnSync(
+  const result = runCommand(
     'secret-tool',
     ['store', '--label', `${ENTRY_PREFIX} ${alias}`, 'service', ENTRY_PREFIX, 'account', alias],
-    { input: value, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, maxBuffer: 1 << 20 },
+    { input: value, op: 'write', alias },
   )
-  if (result.error) throw result.error
-  if (result.status !== 0) throw new Error(`vault-write:${result.status}`)
+  checkResult('write', result, 'secret-tool', null, alias)
 }
 
 export function removeSecret(alias) {
   if (process.platform === 'win32') {
-    const result = runCommand('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', WINDOWS_SCRIPT, 'delete', alias])
-    if (result.status !== 0) throw new Error(`vault-delete:${result.status}`)
+    const result = runCommand('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', WINDOWS_SCRIPT, 'delete', alias], { op: 'delete', alias })
+    checkResult('delete', result, 'powershell.exe', null, alias)
     return
   }
   if (process.platform === 'darwin') {
-    const result = runCommand('security', ['delete-generic-password', '-s', ENTRY_PREFIX, '-a', alias])
-    if (result.status !== 0) throw new Error(`vault-delete:${result.status}`)
+    const result = runCommand('security', ['delete-generic-password', '-s', ENTRY_PREFIX, '-a', alias], { op: 'delete', alias })
+    checkResult('delete', result, 'security', null, alias)
     return
   }
-  const result = runCommand('secret-tool', ['clear', 'service', ENTRY_PREFIX, 'account', alias])
-  if (result.status !== 0) throw new Error(`vault-delete:${result.status}`)
+  const result = runCommand('secret-tool', ['clear', 'service', ENTRY_PREFIX, 'account', alias], { op: 'delete', alias })
+  checkResult('delete', result, 'secret-tool', null, alias)
 }
 
 export function newSecret() {
   return randomBytes(SECRET_BYTES)
+}
+
+/**
+ * 只读能力探测：安装/启动凭据守护进程后无需重启插件即可重试。
+ * 用永远不会写入的探针别名做一次 lookup，判断工具与后端是否可用，不返回任何密钥。
+ */
+export function probeKeystore(options = {}) {
+  const now = Date.now()
+  if (!options.force && probeCache && now - probeCache.at < PROBE_TTL_MS) return probeCache
+  const alias = `${ENTRY_PREFIX}:probe:${machineTag().hash.slice(0, 8)}`
+  let result
+  try {
+    readSecret(alias)
+    result = { available: true, backend: backendName(), tool: toolName(), code: null, reason: null, at: now }
+  } catch (error) {
+    result = {
+      available: false,
+      backend: backendName(),
+      tool: toolName(),
+      code: error?.code ?? 'KEYSTORE_UNAVAILABLE',
+      reason: safeErrorText(error),
+      at: now,
+    }
+  }
+  probeCache = result
+  return result
 }

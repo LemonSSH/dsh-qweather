@@ -14,7 +14,11 @@ window.__ModuleLoader__.load({
     let uiReady = false
     /** 界面通道凭据：随设置详情下发，写请求带回即按人工点击通道处理。 */
     const UI_TOKEN_HEADER = 'x-qweather-uitk'
+    /** 服务端令牌 15 分钟过期；界面提前 12 分钟刷新，避免长开页面后写请求拿到 403。 */
+    const UI_TOKEN_TTL_MS = 12 * 60_000
     let uiToken = ''
+    let uiTokenAt = 0
+    let uiTokenInflight = null
 
     const store = {
       data: null,
@@ -64,20 +68,65 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** 读一个 JSON 接口；非 2xx 直接抛错。 */
+    function setUiToken(value) {
+      uiToken = typeof value === 'string' ? value : ''
+      uiTokenAt = uiToken ? Date.now() : 0
+    }
+
+    /** 让写请求拿到/刷新界面令牌：首次使用不打开设置页也能导入配置。 */
+    async function ensureUiToken(force = false) {
+      if (!force && uiToken && Date.now() - uiTokenAt < UI_TOKEN_TTL_MS) return uiToken
+      if (uiTokenInflight) return uiTokenInflight
+      uiTokenInflight = (async () => {
+        try {
+          const payload = await callJson('/qweather/settings')
+          if (typeof payload?.uiToken === 'string' && payload.uiToken) setUiToken(payload.uiToken)
+        } catch {
+          // 取详情失败时不阻断写请求：让后续 403 的服务器文案正常上屏。
+        } finally {
+          uiTokenInflight = null
+        }
+        return uiToken
+      })()
+      return uiTokenInflight
+    }
+
+    /** 写请求头：带当前令牌；callJson 会在写前自动补齐最新令牌。 */
+    function writeHeaders(extra) {
+      return uiToken ? { [UI_TOKEN_HEADER]: uiToken, ...(extra ?? {}) } : { ...(extra ?? {}) }
+    }
+
+    function makeSignal(init) {
+      return init?.signal ?? (typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(10_000) : undefined)
+    }
+
+    /** 读一个 JSON 接口；写请求自动带/刷新界面令牌，非 2xx 直接抛错并附服务端文案。 */
     async function callJson(path, init) {
-      // 统一超时：某个接口挂住时只让这一路失败，不把整块界面拖死。
-      const signal = init?.signal ?? (typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(10_000) : undefined)
-      const response = await fetch(path, signal ? { ...init, signal } : init)
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const method = String(init?.method ?? 'GET').toUpperCase()
+      const isWrite = method !== 'GET' && method !== 'HEAD'
+      if (isWrite) await ensureUiToken()
+      const authHeaders = () => ({
+        ...(init?.headers ?? {}),
+        ...(uiToken ? { [UI_TOKEN_HEADER]: uiToken } : {}),
+      })
+      const send = () => {
+        const signal = makeSignal(init)
+        return fetch(path, { ...(init ?? {}), headers: authHeaders(), ...(signal ? { signal } : {}) })
+      }
+      let response = await send()
+      // 403 发生在写前（同源校验或令牌过期）：刷新令牌后安全重试一次。
+      if (isWrite && response.status === 403) {
+        await ensureUiToken(true)
+        response = await send()
+      }
+      if (!response.ok) {
+        const failed = await response.json().catch(() => null)
+        const detail = typeof failed?.error === 'string' ? failed.error.trim().slice(0, 160) : ''
+        throw new Error(`HTTP ${response.status}${detail ? `: ${detail}` : ''}`)
+      }
       const payload = await response.json().catch(() => null)
       if (!payload || typeof payload !== 'object') throw new Error('empty response')
       return payload
-    }
-
-    /** 写请求统一带的凭据头（拿到令牌之前是空对象）。 */
-    function writeHeaders(extra) {
-      return uiToken ? { [UI_TOKEN_HEADER]: uiToken, ...(extra ?? {}) } : { ...(extra ?? {}) }
     }
 
     /** 浏览器 GPS；不支持、被拒绝或超时都返回 null，交给 GeoIP 兜底。 */
@@ -365,10 +414,9 @@ window.__ModuleLoader__.load({
       locateLabel,
       callJson,
       writeHeaders,
+      ensureUiToken,
       UI_TOKEN_HEADER,
-      setUiToken(value) {
-        uiToken = typeof value === 'string' ? value : ''
-      },
+      setUiToken,
       getUiToken() {
         return uiToken
       },
