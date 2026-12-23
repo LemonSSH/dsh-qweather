@@ -216,6 +216,7 @@
     "keyMismatch": "The private and public keys do not match",
     "keyNotImported": "No private key file in the settings folder yet",
     "publicFingerprint": "Public key fingerprint",
+    "publicFingerprintHint": "Matches the SHA-256 shown in the QWeather console; use it to verify your credential",
     "fileNotRead": "Could not read the file",
     "uvSection": "UV index",
     "uvNow": "Now",

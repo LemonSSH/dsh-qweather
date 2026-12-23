@@ -802,7 +802,9 @@ window.__ModuleLoader__.load({
                         : null,
                       h('span', { className: hasKeySource ? undefined : 'qw-error' }, keyStatus),
                       hasPublicFile && !hasKeySource ? h('span', { className: 'qw-note' }, T.publicOnlyHint) : null,
-                      fingerprint ? h('span', { className: 'qw-fingerprint' }, `${T.publicFingerprint}：${fingerprint}`) : null,
+                      fingerprint
+                        ? h('span', { className: 'qw-fingerprint', title: T.publicFingerprintHint }, `${T.publicFingerprint}：${fingerprint}`)
+                        : null,
                       keyFileInput(privateInput, importKeyFile('private')),
                       keyFileInput(publicInput, importKeyFile('public')),
                     ),

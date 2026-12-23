@@ -29,6 +29,11 @@ export function fingerprintFromPrivateKey(key) {
   return digestHex(createPublicKey(key).export({ type: 'spki', format: 'der' }))
 }
 
+/** 与和风天气控制台一致的公钥指纹：对公钥文本去首尾空白后计算 SHA-256。 */
+export function consolePublicKeyFingerprint(publicPem) {
+  return digestHex(String(publicPem).trim())
+}
+
 /**
  * 保存 / 导入前统一校验密钥字段；返回错误文案或 null。
  * 密钥只住配置目录：把密钥文本或外部路径塞进设置字段的行为一律拒绝。

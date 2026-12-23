@@ -216,6 +216,7 @@
     "keyMismatch": "私钥与公钥不匹配",
     "keyNotImported": "配置目录里还没有私钥文件",
     "publicFingerprint": "公钥指纹",
+    "publicFingerprintHint": "与和风天气控制台显示的 SHA-256 一致，可用于核对凭据",
     "fileNotRead": "读取文件失败",
     "uvSection": "紫外线",
     "uvNow": "当前",

@@ -31,7 +31,7 @@ import {
 } from './settings.js'
 import { normalizeApiHost } from './url-guard.js'
 import { cleanProxyUrl, MAX_AUTH_LENGTH } from './proxy.js'
-import { clearAuth, fingerprintFromPrivateKey, invalidKeyMessage, loadPrivateKey } from './auth.js'
+import { clearAuth, consolePublicKeyFingerprint, fingerprintFromPrivateKey, invalidKeyMessage, loadPrivateKey } from './auth.js'
 import {
   readStore,
   writeStore,
@@ -229,9 +229,16 @@ function publicSettings(settings) {
   }
 }
 
-/** 控制台凭据页显示的是公钥指纹；新格式直接记录在配置里，这里原样回传。 */
-function publicKeyFingerprint(settings) {
-  return isHexDigest(settings.publicKeyFingerprint ?? '') ? settings.publicKeyFingerprint : null
+/** 界面展示用的公钥指纹：按和风控制台口径从配置目录里的公钥文本实时计算，供用户核对凭据。 */
+async function publicKeyFingerprint(settings) {
+  if (!settings.publicKeyPath) return null
+  try {
+    const pem = await readFile(settings.publicKeyPath, 'utf8')
+    if (!pem.includes('PUBLIC KEY')) return null
+    return consolePublicKeyFingerprint(pem)
+  } catch {
+    return null
+  }
 }
 
 /** 私钥文件与配置记录的指纹是否自洽。 */
@@ -278,7 +285,7 @@ async function settingsDetail(state, settings, store) {
   const backendIssue = keystore.available ? null : msg('keystoreUnavailable', { reason: keystore.reason })
   return {
     ...publicSettings(settings),
-    publicKeyFingerprint: publicKeyFingerprint(settings),
+    publicKeyFingerprint: await publicKeyFingerprint(settings),
     keyPair: await keyPairStatus(state, settings),
     // 界面通道令牌：随详情下发，写请求带回即视为浏览器里的人工操作。
     uiToken: issueUiToken(state),
@@ -529,7 +536,7 @@ async function generateKeyPair(overwrite, hooks = {}) {
   }
   return {
     ok: true,
-    publicKeyFingerprint: fingerprint,
+    publicKeyFingerprint: consolePublicKeyFingerprint(material.publicKey),
     desktopCopy,
     saved: Object.keys(patch),
   }
@@ -619,7 +626,7 @@ async function importKeyPair(body, hooks = {}) {
     await restoreKeyFile(pair.public, previous?.public ?? null, 0o644)
     return { ok: false, error }
   }
-  return { ok: true, importedPrivate: Boolean(privatePem), importedPublic: true, publicKeyFingerprint: fingerprint }
+  return { ok: true, importedPrivate: Boolean(privatePem), importedPublic: true, publicKeyFingerprint: consolePublicKeyFingerprint(publicPem) }
 }
 
 /**
