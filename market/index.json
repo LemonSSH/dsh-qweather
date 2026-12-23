@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "@LemonSSH/dsh-qweather",
-      "title": "@LemonSSH/dsh-qweather",
+      "title": "LemonSSH DSH plugin index",
       "description": "QWeather (和风天气) queries for DSH: an agent tool plus a composer-dock weather chip.",
       "icon": "../assets/icon-180.png",
       "author": "LemonSSH",
@@ -18,12 +18,12 @@
       },
       "versions": [
         {
-          "version": "0.1.0+261222",
-          "publishTimestamp": 1797954130,
+          "version": "0.1.2+261223",
+          "publishTimestamp": 1798033421,
           "source": {
             "type": "git",
             "url": "https://github.com/LemonSSH/dsh-qweather",
-            "commit": "79f779b365ebd07d7f6a2d75d836ec277516952372b3a9f8c1172bb603707f96"
+            "commit": "e1f96e3cf5c44d008fd3e79967c0273744239b03a50a7c3e560fcaf585ca1488"
           },
           "engines": {}
         }
