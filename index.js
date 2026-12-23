@@ -64,16 +64,21 @@ export function apply(ctx, _config) {
     'qweather: qweather tool',
   )
 
-  const registerRoutes = (scope) =>
-    scope.effect(
+  const registerRoutes = (scope) => {
+    const handler = routeHandler(settings, state, store)
+    return scope.effect(
       () =>
         scope.webServer.register({
           kind: 'prefix',
           path: '/qweather',
-          handler: routeHandler(settings, state, store),
+          // 显式接入 DSH 路由准入：由 WebServer 的 webserver/authorize 完成
+          // 凭据与来源策略决策，并把准入 Peer 作为第三个参数传给 handler。
+          auth: 'required',
+          handler,
         }),
       'qweather: /qweather routes',
     )
+  }
 
   // webServer 只存在于 Web profile：用可选注入，缺失时工具仍然可用。
   if (typeof ctx.inject === 'function') {

@@ -12,6 +12,9 @@
   "bugs": "https://github.com/LemonSSH/dsh-qweather/issues",
   "description": "QWeather (和风天气) queries for DSH: an agent tool plus a composer-dock weather chip.",
   "type": "module",
+  "engines": {
+    "dsh": ">=0.3.0-rc.1"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./resources/client-ui/client-ui.js",

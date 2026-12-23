@@ -19,11 +19,111 @@ const ENTRY_PREFIX = 'dsh-qweather'
 const RUN_TIMEOUT_MS = 15_000
 const STDERR_DETAIL_MAX = 70
 const PROBE_TTL_MS = 30_000
+const ENV_CACHE_TTL_MS = 30_000
 const HERE = dirname(fileURLToPath(import.meta.url))
 const WINDOWS_SCRIPT = join(HERE, 'keystore.win.ps1')
 
+const LINUX_MANAGERS = [
+  {
+    id: 'apt',
+    binary: 'apt-get',
+    queryCommand: 'dpkg-query',
+    queryArgs: (pkg) => ['-W', '-f=${Status}', pkg],
+    toolPackage: 'libsecret-tools',
+    packages: ['libsecret-tools', 'libsecret-1-0', 'gnome-keyring'],
+    install: (binary, pkgs) => `sudo ${binary} install ${pkgs.join(' ')}`,
+  },
+  {
+    id: 'pacman',
+    binary: 'pacman',
+    queryCommand: 'pacman',
+    queryArgs: (pkg) => ['-Q', pkg],
+    toolPackage: 'libsecret',
+    packages: ['libsecret', 'gnome-keyring'],
+    install: (binary, pkgs) => `sudo ${binary} -S ${pkgs.join(' ')}`,
+  },
+  {
+    id: 'yum',
+    binary: 'yum',
+    alternateBinary: 'dnf',
+    queryCommand: 'rpm',
+    queryArgs: (pkg) => ['-q', pkg],
+    toolPackage: 'libsecret-tools',
+    packages: ['libsecret-tools', 'libsecret', 'gnome-keyring'],
+    install: (binary, pkgs) => `sudo ${binary} install ${pkgs.join(' ')}`,
+  },
+]
+
 let machineCache = null
 let probeCache = null
+let envCache = null
+
+function quietProbe(file, args) {
+  try {
+    return spawnSync(file, args, {
+      encoding: 'utf8',
+      timeout: 3000,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+  } catch {
+    return null
+  }
+}
+
+function detectLinuxManager() {
+  for (const entry of LINUX_MANAGERS) {
+    const binaries = entry.alternateBinary ? [entry.binary, entry.alternateBinary] : [entry.binary]
+    for (const binary of binaries) {
+      const probe = quietProbe(binary, ['--version'])
+      if (probe && !probe.error && probe.status === 0) return { ...entry, installBinary: binary }
+    }
+  }
+  return null
+}
+
+function packageInstalled(manager, pkg) {
+  const result = quietProbe(manager.queryCommand, manager.queryArgs(pkg))
+  if (!result || result.error || result.status !== 0) return false
+  if (manager.id === 'apt') return /install ok installed/.test(String(result.stdout ?? ''))
+  return true
+}
+
+/**
+ * Linux 凭据运行环境只读预检：按包管理器列出缺失的凭据包与修复命令。
+ * 不读取密钥、stdout 或凭据条目，结果只含包管理器、包名与命令。
+ */
+export function linuxCredentialEnvironment(options = {}) {
+  if (process.platform !== 'linux') {
+    return { platform: process.platform, packageManager: null, missingPackages: [], installCommand: '', hint: '' }
+  }
+  if (!options.force && envCache && Date.now() - envCache.at < ENV_CACHE_TTL_MS) return envCache
+  const manager = detectLinuxManager()
+  const packages = manager ? manager.packages : ['libsecret-tools', 'libsecret', 'gnome-keyring']
+  const missing = new Set(manager ? packages.filter((pkg) => !packageInstalled(manager, pkg)) : packages)
+  if (options.missingTool) missing.add(manager ? manager.toolPackage : 'libsecret-tools')
+  const missingPackages = [...missing]
+  const installCommand = manager && missingPackages.length ? manager.install(manager.installBinary, missingPackages) : ''
+  const hint = manager
+    ? missingPackages.length
+      ? msg('keystoreEnvMissing', {
+          manager: manager.installBinary,
+          packages: missingPackages.join(', '),
+          command: installCommand,
+        })
+      : msg('keystoreBackendHint')
+    : msg('keystoreEnvUnknown', { packages: packages.join(', ') })
+  const result = {
+    platform: 'linux',
+    packageManager: manager?.installBinary ?? null,
+    missingPackages,
+    installCommand,
+    hint,
+    at: Date.now(),
+  }
+  if (!options.missingTool) envCache = result
+  return result
+}
 
 function backendName() {
   if (process.platform === 'win32') return 'windows-dpapi'
@@ -57,16 +157,34 @@ function logVaultDiagnostic(facts) {
 function spawnFailure(op, file, error, alias = '') {
   const missing = error?.code === 'ENOENT'
   const code = missing ? 'KEYSTORE_TOOL_MISSING' : 'KEYSTORE_SPAWN_FAILED'
-  const reason = missing
-    ? msg('keystoreToolMissing', { tool: file })
-    : msg('keystoreSpawnFailed', { tool: file, reason: safeErrorText(error) })
-  logVaultDiagnostic({ op, tool: file, alias, code, errno: error?.code ?? '' })
+  let reason
+  let env = null
+  if (missing) {
+    if (process.platform === 'linux' && file === 'secret-tool') {
+      env = linuxCredentialEnvironment({ force: true, missingTool: true })
+      reason = env.packageManager
+        ? env.hint
+        : msg('keystoreEnvUnknown', { tool: file, packages: env.missingPackages.join(', ') })
+    } else {
+      reason = msg('keystoreToolMissing', { tool: file })
+    }
+  } else {
+    reason = msg('keystoreSpawnFailed', { tool: file, reason: safeErrorText(error) })
+  }
+  logVaultDiagnostic({
+    op,
+    tool: file,
+    alias,
+    code,
+    errno: error?.code ?? '',
+    ...(env ? { packageManager: env.packageManager, missingPackages: env.missingPackages } : {}),
+  })
   return new QWeatherError(reason, code)
 }
 
 function commandFailure(op, result, file, alias = '') {
   const detail = stderrDetail(result.stderr)
-  const hint = process.platform === 'linux' ? ` ${msg('keystoreBackendHint')}` : ''
+  const hint = process.platform === 'linux' ? ` ${linuxCredentialEnvironment({ force: true }).hint}` : ''
   const message = `vault-${op}:${result.status}${detail ? ` (${detail})` : ''}${hint}`
   logVaultDiagnostic({ op, tool: file, alias, code: 'KEYSTORE_BACKEND_UNAVAILABLE', status: result.status, stderr: detail })
   return new QWeatherError(message, 'KEYSTORE_BACKEND_UNAVAILABLE')
@@ -213,12 +331,16 @@ export function probeKeystore(options = {}) {
     readSecret(alias)
     result = { available: true, backend: backendName(), tool: toolName(), code: null, reason: null, at: now }
   } catch (error) {
+    const env = process.platform === 'linux'
+      ? linuxCredentialEnvironment({ force: true, missingTool: error?.code === 'KEYSTORE_TOOL_MISSING' })
+      : null
     result = {
       available: false,
       backend: backendName(),
       tool: toolName(),
       code: error?.code ?? 'KEYSTORE_UNAVAILABLE',
       reason: safeErrorText(error),
+      ...(env ? { environment: { packageManager: env.packageManager, missingPackages: env.missingPackages, installCommand: env.installCommand } } : {}),
       at: now,
     }
   }

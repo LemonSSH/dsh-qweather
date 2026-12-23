@@ -7,6 +7,9 @@
  * - 拿不到界面令牌的通道（脚本 / Agent）必须实时通过开发者校验，并且每次操作
  *   还要在浏览器界面上点一次确认，确认是一次性的：通过后原样重试才会落盘；
  * - 只读路由（摘要 / 设置查看 / 导出 / 定位等）不设此门槛。
+ *
+ * 路由准入：注册时显式声明 auth: 'required'，由 DSH WebServer 先完成凭据与来源
+ * 准入再调用 handler；handler 只接收带存活准入 Peer 的请求，作为纵深防御。
  */
 import { createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -290,6 +293,8 @@ async function settingsDetail(state, settings, store) {
         backend: keystore.backend,
         tool: keystore.tool,
         code: keystore.code,
+        // 只含包管理器、缺失包名与修复命令，不含路径或密钥。
+        environment: keystore.environment ?? null,
       },
     },
   }
@@ -645,7 +650,12 @@ function openStoreDirectory(store) {
 }
 
 export function routeHandler(settings, state, store) {
-  return async (request, response) => {
+  return async (request, response, peer) => {
+    // DSH 路由准入的纵深防御：WebServer 对 auth: 'required' 的路由只会传入存活 Peer；
+    // 绕过准入直接调用 handler（或 Peer 已中止）时一律拒绝。
+    if (!peer || peer.signal?.aborted) {
+      return sendJson(response, 401, { ok: false, error: msg('routeUnauthorized') })
+    }
     let url
     let pathname
     try {
