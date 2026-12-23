@@ -100,7 +100,7 @@ export const DEFAULTS = {
 export const USER_AGENT = 'dsh-qweather/1.0'
 
 /** 与 package.json、client.meta.js、client-ui.js 的 CHUNKS_REV 保持一致。 */
-export const PLUGIN_VERSION = '0.1.2.261223'
+export const PLUGIN_VERSION = '0.1.3.261224'
 
 /**
  * 在线升级检查入口：仓库内的 version.json，不含个人信息。
