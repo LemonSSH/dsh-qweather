@@ -112,6 +112,7 @@ export async function buildSummary(state, settings, override = null, options = {
       tz: place.tz,
       source: place.placeSource ?? 'configured',
       ipFamily: place.ipFamily ?? '',
+      viaProxy: place.viaProxy === true,
     },
     updatedAt: new Date().toISOString(),
     localTime: nowHourMinute(place.tz),

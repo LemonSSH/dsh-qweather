@@ -8,6 +8,15 @@ import { cachedRequest, ttlFor, callApi } from './request.js'
 import { asText } from './settings.js'
 import { msg } from './texts.js'
 import { fetchDirect } from './direct-fetch.js'
+import { proxiedFetch, resolveProxy } from './proxy.js'
+import { readFileSync, readlinkSync } from 'node:fs'
+import { networkInterfaces } from 'node:os'
+
+/** 仅测试使用的注入点；生产环境保持 null，可同时替换直连与代理两条 GeoIP 通道。 */
+let geoFetchOverride = null
+export function setGeoFetchOverride(fn) {
+  geoFetchOverride = typeof fn === 'function' ? fn : null
+}
 
 const COORDINATES = /^\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/
 
@@ -104,34 +113,148 @@ function matchesFamily(ip, family) {
   return family === 'ipv6' ? ip.includes(':') : !ip.includes(':')
 }
 
-async function geoIpLookup(state, settings, family) {
-  const provider = typeof settings?.ipProvider === 'string' ? settings.ipProvider : 'auto'
-  const key = `geoip:${provider}:${family}`
-  const hit = state.cache.get(key)
-  if (hit && hit.expiresAt > Date.now()) return hit.value
-  for (const endpoint of GEOIP_ENDPOINTS) {
-    if (provider !== 'auto' && endpoint.id !== provider) continue
-    if (!endpoint.families.includes(family)) continue
+/**
+ * 本机是否存在全局 IPv6 地址。Linux 容器多数只配了 IPv4，
+ * 这时逐个尝试 IPv6 GeoIP 端点只会连续超时（4 × 5 秒）；
+ * 未启用代理时直接跳过 IPv6 这一环，已启用代理则出口仍可能有 IPv6，不跳过。
+ */
+export function hasGlobalIpv6() {
+  for (const list of Object.values(networkInterfaces())) {
+    if (!Array.isArray(list)) continue
+    for (const item of list) {
+      if ((item.family !== 'IPv6' && item.family !== 6) || item.internal || item.scopeid) continue
+      const address = String(item.address ?? '').toLowerCase()
+      if (!address || address === '::1' || /^f[cd]/.test(address) || /^fe80/.test(address)) continue
+      return true
+    }
+  }
+  return false
+}
+
+/** 容器只读时区线索：TZ 环境变量 → /etc/timezone → /etc/localtime 符号链接。 */
+export function containerTimezone() {
+  const candidates = []
+  const envTz = String(process.env.TZ ?? '').trim()
+  if (envTz) candidates.push(envTz)
+  try {
+    candidates.push(readFileSync('/etc/timezone', 'utf8').trim())
+  } catch {
+    // 非 Debian 系没有这个文件。
+  }
+  try {
+    const link = readlinkSync('/etc/localtime')
+    const index = link.indexOf('zoneinfo/')
+    if (index >= 0) candidates.push(link.slice(index + 'zoneinfo/'.length).trim())
+  } catch {
+    // /etc/localtime 不是指向 zoneinfo 的符号链接。
+  }
+  for (const tz of candidates) {
+    if (!tz || tz.length > 64 || !/^[A-Za-z0-9_+\-/.]+$/.test(tz)) continue
+    if (/^(?:etc\/)?(?:utc|gmt|gmt0|zulu|posix|right)(?:\/|$)/i.test(tz)) continue
     try {
-      // 查本机公网 IP 一律直连，即使启用了系统/自定义代理也不走代理：
-      // 走代理得到的是代理出口地址，还会把本机公网 IP 暴露给第三方代理。
-      const response = await fetchDirect(endpoint.url, {
-        headers: { accept: 'application/json' },
-        timeout: GEOIP_TIMEOUT_MS,
-      })
-      if (!response.ok) continue
-      const picked = endpoint.pick(await response.json())
-      if (!picked || !matchesFamily(picked.ip, family)) continue
-      if (!Number.isFinite(picked.lat) || !Number.isFinite(picked.lon)) continue
-      // 脱敏：只判 IP 族，不留存原始公网地址；缓存和返回值只带粗粒度位置。
-      const { ip: _rawIp, ...safePlace } = picked
-      state.cache.set(key, { value: safePlace, expiresAt: Date.now() + GEOIP_TTL_MS })
-      return safePlace
+      new Intl.DateTimeFormat('en-US', { timeZone: tz }).format()
     } catch {
-      // 换下一个服务。
+      continue
+    }
+    return tz
+  }
+  return ''
+}
+
+/** 常见 IANA 时区对应的中文城市名，避免英文城市名在和风检索里落空。 */
+const TZ_CITY_NAMES = {
+  'Asia/Shanghai': '上海',
+  'Asia/Chongqing': '重庆',
+  'Asia/Urumqi': '乌鲁木齐',
+  'Asia/Hong_Kong': '香港',
+  'Asia/Macau': '澳门',
+  'Asia/Taipei': '台北',
+  'Asia/Tokyo': '东京',
+  'Asia/Seoul': '首尔',
+  'Asia/Singapore': '新加坡',
+  'Asia/Bangkok': '曼谷',
+  'Asia/Kolkata': '新德里',
+  'Asia/Dubai': '迪拜',
+  'Europe/London': '伦敦',
+  'Europe/Paris': '巴黎',
+  'Europe/Berlin': '柏林',
+  'Europe/Moscow': '莫斯科',
+  'America/New_York': '纽约',
+  'America/Los_Angeles': '洛杉矶',
+  'America/Chicago': '芝加哥',
+  'America/Toronto': '多伦多',
+  'Australia/Sydney': '悉尼',
+}
+
+/** 时区兜底：只做粗略推断，结果由 source='timezone' 显式标注，不冒充 IP 定位。 */
+async function timezoneLookup(state, settings) {
+  const tz = containerTimezone()
+  if (!tz) return null
+  const queries = [TZ_CITY_NAMES[tz], String(tz).split('/').pop().replace(/_/g, ' ').trim()]
+  for (const query of [...new Set(queries.filter(Boolean))]) {
+    try {
+      const found = await lookupCity(state, settings, query)
+      if (found[0]) return { ...found[0], tz: found[0].tz || tz, timezone: tz }
+    } catch {
+      // 和风接口不可用时保留下一个候选，不阻断。
     }
   }
   return null
+}
+
+async function geoIpLookup(state, settings, family) {
+  const provider = typeof settings?.ipProvider === 'string' ? settings.ipProvider : 'auto'
+  const endpoints = GEOIP_ENDPOINTS.filter(
+    (endpoint) => (provider === 'auto' || endpoint.id === provider) && endpoint.families.includes(family),
+  )
+  if (!endpoints.length) return null
+  const proxy = resolveProxy(settings, endpoints[0].url)
+  const key = `geoip:${provider}:${family}${proxy ? `:proxy:${proxy.kind}:${proxy.host}:${proxy.port}` : ''}`
+  const hit = state.cache.get(key)
+  if (hit && hit.expiresAt > Date.now()) return hit.value
+  for (const endpoint of endpoints) {
+    // 直连优先：本机有直连出网时绝不把公网 IP 查询交给代理。
+    // 仅当直连失败且已开启 system/custom 代理时才回退到代理出口 IP，
+    // 解决 Linux 容器「只能经代理出网」导致的定位不可用，并用 viaProxy 显式标注。
+    const attempts = [{ fetch: fetchDirect, viaProxy: false }]
+    if (resolveProxy(settings, endpoint.url)) {
+      attempts.push({
+        fetch: (url, { headers, timeout }) =>
+          proxiedFetch(url, settings, { headers, timeout, maxBytes: 64 * 1024 }),
+        viaProxy: true,
+      })
+    }
+    for (const attempt of attempts) {
+      try {
+        const request = { headers: { accept: 'application/json' }, timeout: GEOIP_TIMEOUT_MS }
+        const response = geoFetchOverride
+          ? await geoFetchOverride(endpoint.url, { ...request, viaProxy: attempt.viaProxy })
+          : await attempt.fetch(endpoint.url, request)
+        if (!response.ok) continue
+        const picked = endpoint.pick(await response.json())
+        if (!picked || !matchesFamily(picked.ip, family)) continue
+        if (!Number.isFinite(picked.lat) || !Number.isFinite(picked.lon)) continue
+        // 脱敏：只判 IP 族，不留存原始公网地址；缓存和返回值只带粗粒度位置。
+        const { ip: _rawIp, ...safePlace } = picked
+        const value = { ...safePlace, viaProxy: attempt.viaProxy }
+        state.cache.set(key, { value, expiresAt: Date.now() + GEOIP_TTL_MS })
+        return value
+      } catch {
+        // 换下一个尝试 / 服务。
+      }
+    }
+  }
+  return null
+}
+
+/** 直连失败且未启用代理、但环境里有代理变量时，给出可执行的容器网络提示。 */
+export function locateFailureHint(settings) {
+  if (resolveProxy(settings, GEOIP_ENDPOINTS[0].url)) return ''
+  const env = process.env
+  const hasEnvProxy = Boolean(
+    env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy || env.ALL_PROXY || env.all_proxy,
+  )
+  return hasEnvProxy ? msg('locateProxyHint') : ''
 }
 
 /** 坐标 → 地点名：优先用 QWeather 反查，失败就用坐标字符串。 */
@@ -160,8 +283,17 @@ export async function locatePlace(state, settings, lat, lon, family = 'ipv6') {
   if (hasGps) {
     return { ok: true, source: 'gps', place: await placeFromCoordinates(state, settings, lat, lon) }
   }
+  const proxyReady = Boolean(resolveProxy(settings, GEOIP_ENDPOINTS[0].url))
+  if (wanted === 'ipv6' && !hasGlobalIpv6() && !proxyReady) {
+    return { ok: false, source: 'geoip', ipFamily: wanted, error: msg('locateUnavailable'), reason: 'no-ipv6' }
+  }
   const ip = await geoIpLookup(state, settings, wanted)
   if (!ip) {
+    // IPv4 是客户端与服务端定位链的最后一步：GeoIP 全失败时用容器时区推断兜底。
+    if (wanted === 'ipv4') {
+      const tzPlace = await timezoneLookup(state, settings)
+      if (tzPlace) return { ok: true, source: 'timezone', ipFamily: '', place: tzPlace }
+    }
     return { ok: false, source: 'geoip', ipFamily: wanted, error: msg('locateUnavailable') }
   }
   const place = await placeFromCoordinates(state, settings, ip.lat, ip.lon)
@@ -169,6 +301,7 @@ export async function locatePlace(state, settings, lat, lon, family = 'ipv6') {
     ok: true,
     source: 'geoip',
     ipFamily: wanted,
+    viaProxy: ip.viaProxy === true,
     place: { ...place, ipCity: ip.city, ipRegion: ip.region, ipCountry: ip.country },
   }
 }
@@ -183,9 +316,18 @@ export async function resolveLocation(state, settings, input) {
     // 没有默认位置也没有显式位置时退回自动定位：IPv6 公网 IP → IPv4 公网 IP。
     // 浏览器 GPS 由界面在 IPv6 失败后单独传坐标，工具调用拿不到，跳过这一环。
     if (settings.autoLocate) {
-      for (const family of ['ipv6', 'ipv4']) {
+      const proxyReady = Boolean(resolveProxy(settings, GEOIP_ENDPOINTS[0].url))
+      const families = hasGlobalIpv6() || proxyReady ? ['ipv6', 'ipv4'] : ['ipv4']
+      for (const family of families) {
         const located = await locatePlace(state, settings, Number.NaN, Number.NaN, family)
-        if (located.ok) return { ...located.place, placeSource: located.source, ipFamily: located.ipFamily }
+        if (located.ok) {
+          return {
+            ...located.place,
+            placeSource: located.source,
+            ipFamily: located.ipFamily ?? '',
+            viaProxy: located.viaProxy === true,
+          }
+        }
       }
     }
     throw new QWeatherError(msg('noLocation'), 'NO_LOCATION')

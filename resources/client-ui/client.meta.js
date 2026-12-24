@@ -61,6 +61,8 @@ window.__ModuleLoader__.load({
       aboutHome: 'Project home',
       locateIpv6: 'IPv6 location',
       locateIpv4: 'IPv4 location',
+      locateProxy: 'Proxy exit IP location',
+      locateTimezone: 'Timezone estimate',
       updateHint: 'Online upgrade only checks for a new version; it never installs automatically. Use the DSH plugin manager to install.',
       updateCheck: 'Check for updates',
       updateChecking: 'Checking…',

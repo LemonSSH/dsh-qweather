@@ -35,6 +35,7 @@ window.__ModuleLoader__.load({
     const listeners = new Set()
     let inflight = null
     let detecting = null
+    let locateHint = ''
     let updateInflight = null
     let updateTimer = null
 
@@ -144,9 +145,11 @@ window.__ModuleLoader__.load({
       })
     }
 
-    /** 定位来源的统一文案：GPS / IPv6 / IPv4 / 旧版通用 IP。 */
+    /** 定位来源的统一文案：GPS / 时区推断 / 代理出口 IP / IPv6 / IPv4 / 旧版通用 IP。 */
     function locateLabel(detected) {
       if (detected?.source === 'gps') return T.locateGps
+      if (detected?.source === 'timezone') return T.locateTimezone
+      if (detected?.viaProxy) return T.locateProxy
       if (detected?.ipFamily === 'ipv6') return T.locateIpv6
       if (detected?.ipFamily === 'ipv4') return T.locateIpv4
       return T.locateGeoip
@@ -156,19 +159,27 @@ window.__ModuleLoader__.load({
     async function tryLocate(query) {
       const body = await callJson(`/qweather/locate${query}`)
       if (body?.disabled) return { disabled: true }
+      if (body?.hint) locateHint = body.hint
       if (body?.ok && body.place) {
-        return { place: body.place, source: body.source || 'geoip', ipFamily: body.ipFamily || '' }
+        return {
+          place: body.place,
+          source: body.source || 'geoip',
+          ipFamily: body.ipFamily || '',
+          viaProxy: body.viaProxy === true,
+        }
       }
       return null
     }
 
     /**
      * 定位优先级：用户指定位置（由 summary 处理）> IPv6 公网 IP > 浏览器 GPS > IPv4 公网 IP。
-     * IPv6 命中就不打扰 GPS；结果只用来提示，不自动改设置。
+     * IPv6 命中就不打扰 GPS；IPv4 阶段仍失败时由服务端按时区推断兜底。
+     * 结果只用来提示，不自动改设置。
      */
     async function detectLocation() {
       if (detecting) return detecting
       detecting = (async () => {
+        locateHint = ''
         const idle = { status: 'working', source: '', ipFamily: '', place: null }
         patch({ detected: idle })
         let found = null
@@ -206,7 +217,7 @@ window.__ModuleLoader__.load({
         patch({
           detected: found
             ? { status: 'ok', ...found }
-            : { status: 'failed', source: '', ipFamily: '', place: null },
+            : { status: 'failed', source: '', ipFamily: '', place: null, hint: locateHint },
         })
         // 没配默认位置时，地点就靠定位决定，拿到定位后重新取一次天气。
         if (store.data?.hasLocation === false || store.data?.needsLocation) await refresh()

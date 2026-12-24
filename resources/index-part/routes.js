@@ -51,7 +51,7 @@ import { exportSettings, importSettings } from './transfer.js'
 import { cachedRequest } from './request.js'
 import { buildSummary } from './summary.js'
 import { buildBotSummary } from './bot.js'
-import { locatePlace } from './location.js'
+import { locatePlace, locateFailureHint } from './location.js'
 import { checkUpdate } from './update.js'
 import { msg, setMessagesLang } from './texts.js'
 
@@ -726,11 +726,14 @@ export function routeHandler(settings, state, store) {
         if (!settings.autoLocate) {
           return sendJson(response, 200, { ok: false, disabled: true, error: msg('locateDisabled') })
         }
-        return sendJson(
-          response,
-          200,
-          await locatePlace(state, settings, numberParam(url, 'lat'), numberParam(url, 'lon'), familyParam(url)),
+        const result = await locatePlace(
+          state,
+          settings,
+          numberParam(url, 'lat'),
+          numberParam(url, 'lon'),
+          familyParam(url),
         )
+        return sendJson(response, 200, result.ok ? result : { ...result, hint: locateFailureHint(settings) })
       }
       if (request.method === 'GET' && pathname === '/qweather/update') {
         return sendJson(response, 200, await checkUpdate(state, settings))

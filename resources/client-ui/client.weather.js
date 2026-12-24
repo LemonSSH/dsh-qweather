@@ -320,7 +320,7 @@ window.__ModuleLoader__.load({
                   h(PinIcon, { size: 14 }),
                   h('span', { className: 'qw-locate-title' }, T.locateFailed),
                 ),
-                h('div', { className: 'qw-note' }, data.error ?? ''),
+                h('div', { className: 'qw-note' }, [data.error, state.detected.hint].filter(Boolean).join(' ')),
                 flatActions(
                   h(
                     'button',
