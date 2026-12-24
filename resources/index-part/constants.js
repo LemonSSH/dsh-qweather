@@ -103,11 +103,11 @@ export const USER_AGENT = 'dsh-qweather/1.0'
 export const PLUGIN_VERSION = '0.1.3.261224'
 
 /**
- * 在线升级检查入口：仓库内的 version.json，不含个人信息。
- * GitHub 页面地址在 update.js 中自动转成 raw 文件地址。
+ * 在线升级检查入口：仓库的 DSH 插件索引 market/index.json，读取 versions[].version。
+ * GitHub blob 页面地址在 update.js 中自动转成 raw 文件地址。
  * 独立设置文件里的 updateUrl 可覆盖，指向自己的发行渠道；留空则按「已是最新」处理。
  */
-export const UPDATE_URL = 'https://github.com/LemonSSH/dsh-qweather/release/latest/version.json'
+export const UPDATE_URL = 'https://github.com/LemonSSH/dsh-qweather/blob/main/market/index.json'
 export const UPDATE_TTL_MS = 6 * 60 * 60_000
 export const UPDATE_TIMEOUT_MS = 8000
 

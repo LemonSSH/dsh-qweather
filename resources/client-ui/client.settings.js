@@ -74,7 +74,7 @@ window.__ModuleLoader__.load({
         'keys.import': T.gateActionKeyImport,
       }
 
-      /** 外链兜底：只接受无用户信息的 https 绝对地址，避免远端 version.json 塞入危险协议或伪装域名。 */
+      /** 外链兜底：只接受无用户信息的 https 绝对地址，避免远端升级索引塞入危险协议或伪装域名。 */
       const safeReleaseUrl = (value) => {
         try {
           const parsed = new URL(String(value ?? ''))

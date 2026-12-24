@@ -1,6 +1,7 @@
 /**
  * dsh-qweather Host 模块：在线升级检查（只检查，不自动安装）。
- * 默认读仓库里的 version.json（GitHub 页面地址自动转成 raw 文件地址）；
+ * 默认读仓库里的 market/index.json（GitHub blob 地址自动转成 raw 文件地址），
+ * 以 plugins[].versions[].version 判断是否有新版本；兼容旧版 version.json 的顶层 version；
  * 独立设置文件里的 updateUrl 可指向自有发行渠道；行 config 不参与。
  * 读不到、内容不合法或版本与本地一致都按「已是最新」处理；结果按小时缓存。
  */
@@ -10,8 +11,10 @@ import {
 import { normalizeSecureUrl } from './url-guard.js'
 import { proxiedFetch } from './proxy.js'
 
-/** version.json 响应体上限：避免异常端点返回超大文本。 */
+/** 升级索引响应体上限：避免异常端点返回超大文本。 */
 const MAX_UPDATE_BYTES = 128 * 1024
+const MARKET_PLUGIN_NAME = '@LemonSSH/dsh-qweather'
+const MARKET_REPO_SUFFIX = 'github.com/lemonssh/dsh-qweather'
 
 /** '0.0.20+261218' → [0, 0, 20]；非数字段按 0 处理，比较不抛错。 */
 export function versionParts(value) {
@@ -38,9 +41,8 @@ export function compareVersions(left, right) {
 
 /**
  * GitHub 页面地址 → raw.githubusercontent.com 候选地址。
- * 同时兼容两种写法：
- *   仓库根目录下的 release/latest/version.json（默认分支）
- *   release 分支下的 latest/version.json
+ * 优先按 blob/<branch>/<path> 直出 raw 地址（再补一个 HEAD 回退），
+ * 同时兼容旧版仓库路径写法（如 release/latest/version.json）。
  * 非 GitHub 地址原样返回，交给部署方自己的服务。
  */
 export function updateCandidates(url) {
@@ -59,24 +61,73 @@ export function updateCandidates(url) {
   const [owner, repo, ...rest] = parts
   const ownerPart = encodeURIComponent(owner)
   const repoPart = encodeURIComponent(repo)
-  const pathPart = rest.map((segment) => encodeURIComponent(segment)).join('/')
-  const branchPart = encodeURIComponent(rest[0])
-  const branchPath = rest.slice(1).map((segment) => encodeURIComponent(segment)).join('/')
-  return Array.from(new Set([
-    `https://raw.githubusercontent.com/${ownerPart}/${repoPart}/HEAD/${pathPart}`,
-    `https://raw.githubusercontent.com/${ownerPart}/${repoPart}/${branchPart}/${branchPath}`,
-  ].map((candidate) => normalizeSecureUrl(candidate)).filter((candidate) => candidate && !candidate.endsWith('/'))))
+  const encode = (segments) => segments.map((segment) => encodeURIComponent(segment)).join('/')
+  let rawCandidates
+  if ((rest[0] === 'blob' || rest[0] === 'raw') && rest.length >= 3) {
+    const [, branch, ...path] = rest
+    rawCandidates = [
+      `https://raw.githubusercontent.com/${ownerPart}/${repoPart}/${encodeURIComponent(branch)}/${encode(path)}`,
+      `https://raw.githubusercontent.com/${ownerPart}/${repoPart}/HEAD/${encode(path)}`,
+    ]
+  } else {
+    const pathPart = encode(rest)
+    const branchPart = encodeURIComponent(rest[0])
+    const branchPath = encode(rest.slice(1))
+    rawCandidates = [
+      `https://raw.githubusercontent.com/${ownerPart}/${repoPart}/HEAD/${pathPart}`,
+      `https://raw.githubusercontent.com/${ownerPart}/${repoPart}/${branchPart}/${branchPath}`,
+    ]
+  }
+  return Array.from(new Set(
+    rawCandidates
+      .map((candidate) => normalizeSecureUrl(candidate))
+      .filter((candidate) => candidate && !candidate.endsWith('/')),
+  ))
 }
 
-function parseVersionDocument(document) {
+function marketEntry(document) {
+  const plugins = Array.isArray(document.plugins)
+    ? document.plugins.filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+    : []
+  if (!plugins.length) return null
+  const byName = plugins.find((item) => String(item.name ?? '').trim().toLowerCase() === MARKET_PLUGIN_NAME)
+  if (byName) return byName
+  const byRepo = plugins.find((item) => String(item?.repository?.url ?? '')
+    .trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\.git$/i, '').replace(/\/+$/, '')
+    .endsWith(MARKET_REPO_SUFFIX))
+  return byRepo ?? (plugins.length === 1 ? plugins[0] : null)
+}
+
+function marketReleaseUrl(entry) {
+  const repo = String(entry?.repository?.url ?? '').trim().replace(/\.git$/i, '').replace(/\/+$/, '')
+  return /^https:\/\/github\.com\/[^/]+\/[^/]+\/?$/i.test(repo) ? `${repo}/releases` : ''
+}
+
+/** 优先读 market/index.json 的 plugins[].versions[].version，兼容旧版 version.json。 */
+export function parseVersionDocument(document) {
+  if (!document || typeof document !== 'object' || Array.isArray(document)) return {}
+  const entry = marketEntry(document)
+  if (entry) {
+    let latestVersion = ''
+    for (const item of Array.isArray(entry.versions) ? entry.versions : []) {
+      const value = String(item?.version ?? '').trim()
+      if (value && (!latestVersion || compareVersions(value, latestVersion) > 0)) latestVersion = value
+    }
+    return {
+      latestVersion,
+      // 远端 JSON 不可信：外链只允许 https 公网地址，避免 javascript: 等危险协议进入界面。
+      url: normalizeSecureUrl(document.releaseUrl ?? marketReleaseUrl(entry) ?? entry.homepage),
+      notes: String(document.notes ?? document.body ?? '').slice(0, 2000),
+    }
+  }
   const latestVersion = String(
-    document?.version ?? document?.plugin_version ?? document?.tag_name ?? document?.tag ?? '',
+    document.version ?? document.plugin_version ?? document.tag_name ?? document.tag ?? '',
   ).trim()
   return {
     latestVersion,
     // 远端 JSON 不可信：外链只允许 https 公网地址，避免 javascript: 等危险协议进入界面。
-    url: normalizeSecureUrl(document?.releaseUrl ?? document?.url ?? document?.html_url),
-    notes: String(document?.notes ?? document?.body ?? '').slice(0, 2000),
+    url: normalizeSecureUrl(document.releaseUrl ?? document.url ?? document.html_url),
+    notes: String(document.notes ?? document.body ?? '').slice(0, 2000),
   }
 }
 
