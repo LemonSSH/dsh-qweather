@@ -44,6 +44,7 @@ pnpm-debug.log*
 # Local working artifacts (agent scratch, selftest outputs, throwaway probes, local-only index)
 .local-*
 LOCAL-ARTIFACTS.md
+tools/pack-release.mjs
 
 # Editor and OS files
 .vscode/
