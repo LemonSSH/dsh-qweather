@@ -22,7 +22,7 @@
  * 分块 URL 的 revision 跟随本入口文件（mtime/大小）——bump 版本时本常量随之变化，
  * 页面便会重新拉取全部 client.*.js 分片；不必再手动维护计数器。
  */
-  const CHUNKS_REV = '0.1.3.261224'
+  const CHUNKS_REV = '0.1.4.261225'
 
 /** 语言包最多等多久；超时就用兜底文案先把界面挂上，之后不再阻塞。 */
 const UI_TEXT_TIMEOUT_MS = 2500
