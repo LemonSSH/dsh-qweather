@@ -207,7 +207,8 @@ function normalizeTypes(value) {
     : typeof value === 'string'
       ? value.split(',').map((item) => item.trim())
       : []
-  const valid = source.filter((item) => /^\d+$/.test(item))
+  // 数值上下限由插件自己守住（DSH 0.4 的 JSON Schema 子集不支持 minimum/maximum）。
+  const valid = source.filter((item) => /^\d+$/.test(item) && Number(item) <= 16)
   return valid.length ? valid.join(',') : '0'
 }
 

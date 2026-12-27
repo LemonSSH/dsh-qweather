@@ -79,12 +79,13 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots'],
       apply(ctx) {
-        // 只取宿主 locale 原文（zh-CN / zh-TW / zh-Hant-HK / en-US…）；
-        // 归一成语言文件名交给 meta.uiLangOf——中文按字形分流，简中 zh、繁中 zh-tw。
+        // 只取宿主 locale 原文（zh / en / zh-CN / zh-TW / zh-Hant-HK / en-US…）；
+        // DSH 0.4 的 LocaleSnapshot 用 active，旧版用 id / locale / current；
+        // 归一成语言码交给 meta.uiLangOf——中文按字形分流，简中 zh、繁中 zh-tw。
         let hostLocale = ''
         try {
           const snapshot = ctx.get('locale')?.getLocale?.()
-          hostLocale = String(snapshot?.id ?? snapshot?.locale ?? snapshot?.current ?? '')
+          hostLocale = String(snapshot?.active ?? snapshot?.id ?? snapshot?.locale ?? snapshot?.current ?? '')
         } catch {
           // 语言信息不可用时留给 uiLangOf 的默认值（中文）。
         }

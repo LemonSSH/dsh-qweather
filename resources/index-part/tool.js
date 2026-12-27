@@ -50,26 +50,18 @@ export function toolDefinition(state, settings) {
         },
         radius: {
           type: 'integer',
-          minimum: 1,
-          maximum: 50,
           description: 'lookup kind=nearby 专用：检索半径，单位公里，1–50，默认 5。',
         },
         count: {
           type: 'integer',
-          minimum: 1,
-          maximum: 20,
           description: 'lookup 专用：返回条数上限，1–20。city 默认 8，top/poi/nearby 默认 10。',
         },
         hours: {
           type: 'integer',
-          minimum: 1,
-          maximum: 48,
           description: 'hourly 专用：预报小时数，1–48，默认 24。',
         },
         days: {
           type: 'integer',
-          minimum: 1,
-          maximum: 10,
           description: 'daily 专用：预报天数，1–10，默认 7。indices 也可传 3 表示未来三天；air scope=daily 最多 3 天。',
         },
         date: {
@@ -83,7 +75,7 @@ export function toolDefinition(state, settings) {
         },
         types: {
           type: 'array',
-          items: { type: 'integer', minimum: 0, maximum: 16 },
+          items: { type: 'integer' },
           description: 'indices 专用：指数类型 ID 列表（1 运动、2 洗车、3 穿衣、5 紫外线、9 感冒等）。省略表示全部类型。',
         },
       },
