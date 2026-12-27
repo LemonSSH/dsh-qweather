@@ -50,7 +50,12 @@ window.__ModuleLoader__.load({
         closeRef.current = props.onClose
         escapeRef.current = props.onEscape
         React.useEffect(() => {
+          // React 19 对 click 同步提交并同步刷新 useEffect：打开本窗口的那次原生 click
+          // 仍在冒泡，若立刻武装窗外关闭，新挂载的窗口会被同一次 click 关掉（设置页打不开）。
+          let armed = false
+          const timer = window.setTimeout(() => { armed = true }, 0)
           const onClick = (event) => {
+            if (!armed) return
             const element = boxRef.current
             if (!element) return
             const path = typeof event.composedPath === 'function' ? event.composedPath() : null
@@ -60,7 +65,10 @@ window.__ModuleLoader__.load({
             closeRef.current()
           }
           document.addEventListener('click', onClick)
-          return () => document.removeEventListener('click', onClick)
+          return () => {
+            window.clearTimeout(timer)
+            document.removeEventListener('click', onClick)
+          }
         }, [boxRef])
 
         const panel = h(
