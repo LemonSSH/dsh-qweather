@@ -117,8 +117,9 @@ window.__ModuleLoader__.load({
             const format = formatMod(runtime)
             const transfer = transferMod(runtime, format, meta)
             const icons = iconsMod(runtime)
+            const browserChunk = baseMod.isFirefox() ? './client.firefox.js' : './client.chromium.js'
             const base = baseMod(runtime, styles.CSS)
-            return assembleBrowser(base.isFirefox() ? './client.firefox.js' : './client.chromium.js')
+            return assembleBrowser(browserChunk)
               .then((browserMod) => {
                 if (!alive) return
                 const browser = browserMod(base, runtime)
