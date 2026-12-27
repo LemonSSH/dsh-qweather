@@ -12,10 +12,10 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
-    return function createSettings(runtime, format, icons, chrome, meta, transfer) {
+    return function createSettings(runtime, format, icons, browser, meta, transfer) {
       const { T, patch, refresh, detectLocation, setWeatherOpen, setSettingsOpen, callJson, checkUpdate, locateLabel, writeHeaders, setUiToken } = runtime
       const { importSettings: importSettingsFile, exportSettings: exportSettingsFile } = transfer
-      const { FloatingWindow, useWindowChrome } = chrome
+      const { FloatingWindow, useWindowChrome } = browser
       const { GitHubIcon, PinIcon } = icons
       const { REFRESH_FALLBACK, PLUGIN_VERSION, PLUGIN_STAGE, PLUGIN_AUTHOR, PLUGIN_REPO, QWEATHER_ATTRIBUTION_URL, delay } = meta
 

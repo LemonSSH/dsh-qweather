@@ -11,10 +11,10 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
-    return function createWeather(runtime, format, icons, chrome, meta, transfer) {
+    return function createWeather(runtime, format, icons, browser, meta, transfer) {
       const { T, patch, refresh, detectLocation, setWeatherOpen, setSettingsOpen, callJson, locateLabel } = runtime
       const { importSettings: importSettingsFile } = transfer
-      const { FloatingWindow, useWindowChrome } = chrome
+      const { FloatingWindow, useWindowChrome } = browser
       const { WeatherGlyph, PinIcon, RefreshIcon, alertStyle } = icons
       const {
         degree,

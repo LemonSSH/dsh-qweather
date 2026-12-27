@@ -8,7 +8,8 @@
  *     但不得同步 require 其他 chunk——跨模块依赖统一由本入口装配后注入；
  *   - 模块：meta（版本/URL/兜底文案）、styles（CSS）、runtime（共享状态与数据）、
  *     format（数值格式化）、transfer（设置导入/导出）、icons（SVG 天气图标）、
- *     chrome（浮窗骨架）、chip（胶囊，内容/宽度/字号/温度模式由「设置 → 胶囊」驱动）、
+ *     renderbase（基本与通用渲染）、chromium / firefox（按内核二选一的浏览器渲染层）、
+ *     chip（胶囊，内容/宽度/字号/温度模式由「设置 → 胶囊」驱动）、
  *     weather（天气小窗，降水统一展示量/概率、无降水不再显示 0 mm，预警卡片默认折叠长文本、时间按定位城市时区显示）、settings（设置窗，含「胶囊」自定义页）。
  *
  * 数据来自 Host 半边的同源路由 /qweather/*；私钥只在 Host 进程里。
@@ -17,12 +18,8 @@
  * 入口不变浏览器会继续用缓存的旧分片（「胶囊」页、温度模式与预警精简改动因此不可见）。
  */
 
-/**
- * 分块缓存的版本戳：与主版本（package.json / client.meta.js）保持同步，测试会校验一致。
- * 分块 URL 的 revision 跟随本入口文件（mtime/大小）——bump 版本时本常量随之变化，
- * 页面便会重新拉取全部 client.*.js 分片；不必再手动维护计数器。
- */
-  const CHUNKS_REV = '0.1.4.261225'
+/** 分块缓存的版本戳：与主版本（package.json / client.meta.js）保持同步，测试会校验一致。 */
+const CHUNKS_REV = '0.1.4.261225'
 
 /** 语言包最多等多久；超时就用兜底文案先把界面挂上，之后不再阻塞。 */
 const UI_TEXT_TIMEOUT_MS = 2500
@@ -41,7 +38,7 @@ window.__ModuleLoader__.load({
       './client.format.js',
       './client.transfer.js',
       './client.icons.js',
-      './client.chrome.js',
+      './client.renderbase.js',
       './client.chip.js',
       './client.weather.js',
       './client.settings.js',
@@ -62,6 +59,17 @@ window.__ModuleLoader__.load({
         if (attempt >= CHUNK_ATTEMPTS) throw error
         await after(CHUNK_RETRY_DELAY_MS * attempt)
         return assemble(attempt + 1)
+      }
+    }
+
+    /** 按内核装载唯一的浏览器渲染层（client.chromium.js 或 client.firefox.js）。 */
+    const assembleBrowser = async (chunk, attempt = 1) => {
+      try {
+        return await require.async(chunk)
+      } catch (error) {
+        if (attempt >= CHUNK_ATTEMPTS) throw error
+        await after(CHUNK_RETRY_DELAY_MS * attempt)
+        return assembleBrowser(chunk, attempt + 1)
       }
     }
 
@@ -99,7 +107,7 @@ window.__ModuleLoader__.load({
 
         // 按需装配：全部 chunk 就绪后才注册槽位，避免组件用半套依赖渲染。
         assemble()
-          .then(([meta, styles, runtime, formatMod, transferMod, iconsMod, chromeMod, chipMod, weatherMod, settingsMod]) => {
+          .then(([meta, styles, runtime, formatMod, transferMod, iconsMod, baseMod, chipMod, weatherMod, settingsMod]) => {
             if (!alive) return
             // runtime/styles/meta 分片导出纯对象；format/icons/chip 等导出创建函数，
             // 由入口注入依赖后得到实例（chunk 之间不得互相同步 require，依赖全走这里）。
@@ -109,33 +117,38 @@ window.__ModuleLoader__.load({
             const format = formatMod(runtime)
             const transfer = transferMod(runtime, format, meta)
             const icons = iconsMod(runtime)
-            const chrome = chromeMod(runtime, styles.CSS)
-            const WeatherChip = chipMod(runtime, format, icons, styles.CSS)
-            const WeatherWindow = weatherMod(runtime, format, icons, chrome, meta, transfer)
-            const SettingsWindow = settingsMod(runtime, format, icons, chrome, meta, transfer)
+            const base = baseMod(runtime, styles.CSS)
+            return assembleBrowser(base.isFirefox() ? './client.firefox.js' : './client.chromium.js')
+              .then((browserMod) => {
+                if (!alive) return
+                const browser = browserMod(base, runtime)
+                const WeatherChip = chipMod(runtime, format, icons, styles.CSS, browser)
+                const WeatherWindow = weatherMod(runtime, format, icons, browser, meta, transfer)
+                const SettingsWindow = settingsMod(runtime, format, icons, browser, meta, transfer)
 
-            const register = () => {
-              if (!alive) return
-              const slots = [
-                ['conversation.composer.dock', { id: 'qweather', order: 20, label: runtime.T.title }, WeatherChip],
-                ['shell.overlay', { id: 'qweather-window', order: 20, label: runtime.T.title }, WeatherWindow],
-                ['shell.overlay', { id: 'qweather-settings', order: 21, label: `${runtime.T.title} ${runtime.T.settings}` }, SettingsWindow],
-              ]
-              for (const [name, options, Component] of slots) {
-                ctx.slots.inject(name, () => ctx.slots.register({ name, ...options }, Component))
-              }
-            }
+                const register = () => {
+                  if (!alive) return
+                  const slots = [
+                    ['conversation.composer.dock', { id: 'qweather', order: 20, label: runtime.T.title }, WeatherChip],
+                    ['shell.overlay', { id: 'qweather-window', order: 20, label: runtime.T.title }, WeatherWindow],
+                    ['shell.overlay', { id: 'qweather-settings', order: 21, label: `${runtime.T.title} ${runtime.T.settings}` }, SettingsWindow],
+                  ]
+                  for (const [name, options, Component] of slots) {
+                    ctx.slots.inject(name, () => ctx.slots.register({ name, ...options }, Component))
+                  }
+                }
 
-            // 先把文案装上再注册槽位，避免组件用空字典渲染；语言包超时/失败也照样注册，
-            // 胶囊不会因为一个慢请求永久缺席。
-            withTimeout(runtime.loadUiText(lang), meta.FALLBACK).then((ui) => {
-              if (!alive) return
-              runtime.setUiText(ui)
-              runtime.notify()
-              register()
-              stopAutoUpdate = runtime.stopAutoUpdate
-              runtime.startAutoUpdate()
-            })
+                // 先把文案装上再注册槽位，避免组件用空字典渲染；语言包超时/失败也照样注册，
+                // 胶囊不会因为一个慢请求永久缺席。
+                withTimeout(runtime.loadUiText(lang), meta.FALLBACK).then((ui) => {
+                  if (!alive) return
+                  runtime.setUiText(ui)
+                  runtime.notify()
+                  register()
+                  stopAutoUpdate = runtime.stopAutoUpdate
+                  runtime.startAutoUpdate()
+                })
+              })
           })
           .catch((error) => {
             // chunk 缺失或脚本抛错：胶囊缺席但页面其余功能不受影响，留下可读的现场信息。

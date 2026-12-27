@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
-    return function createChip(runtime, format, icons, CSS) {
+    return function createChip(runtime, format, icons, CSS, browser) {
       const { T, store, refresh, detectLocation, setWeatherOpen } = runtime
       const { degree, toDisplayTemp, degRange, percentOf, aqiColor } = format
       const { strongestAlert, WeatherGlyph, AlertTriangle } = icons
@@ -22,6 +22,8 @@ window.__ModuleLoader__.load({
 
       function WeatherChip() {
         const state = runtime.useStore()
+        const chipRef = React.useRef(null)
+        const activate = browser.useActivate(chipRef, () => setWeatherOpen(!state.weatherOpen))
         const data = state.data
         const current = data?.current ?? null
         const today = data?.today ?? null
@@ -102,6 +104,7 @@ window.__ModuleLoader__.load({
           h(
             'button',
             {
+              ref: chipRef,
               type: 'button',
               className: 'qw-chip',
               style: chipStyle,
@@ -112,7 +115,8 @@ window.__ModuleLoader__.load({
               'aria-expanded': state.weatherOpen,
               'aria-label': `${T.title}：${label}`,
               title: label,
-              onClick: () => setWeatherOpen(!state.weatherOpen),
+              // 浏览器适配层提供激活回调（Firefox 下挂原生 click，Chromium 下走 React 合成事件）。
+              onClick: activate,
             },
             cfg.icon
               ? h('span', { className: 'qw-glyph' }, WeatherGlyph({ code: ready ? (current?.code ?? today?.code) : undefined, size: Math.round(cfg.fontSize * 15 / 12) }))
