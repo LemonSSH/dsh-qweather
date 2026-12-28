@@ -6,6 +6,7 @@
   "ui": {
     "title": "和風天氣",
     "loading": "正在獲取天氣…",
+    "loadingSettings": "正在載入設定…",
     "unconfigured": "和風天氣 · 未配置",
     "unavailable": "和風天氣 · 暫時不可用",
     "needsConfig": "還沒有配置憑據，點“設置”填寫後才能取到天氣",

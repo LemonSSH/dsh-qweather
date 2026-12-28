@@ -6,6 +6,7 @@
   "ui": {
     "title": "QWeather",
     "loading": "Fetching weather…",
+    "loadingSettings": "Loading settings…",
     "unconfigured": "QWeather · not configured",
     "unavailable": "QWeather · temporarily unavailable",
     "needsConfig": "No credentials yet — open Settings and fill them in before weather can load",

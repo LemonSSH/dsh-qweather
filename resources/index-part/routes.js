@@ -288,7 +288,7 @@ async function readLocaleFile(lang) {
 
 async function settingsDetail(state, settings, store) {
   // 每次取详情都重读一次文件：这样读取状态与错误都是现场的，不是挂载时的快照。
-  const keystore = probeKeystore()
+  const keystore = probeKeystore({ cachedOnly: true }) ?? probeKeystore()
   const file = store?.path ? readStore(store.path) : null
   const storeError = file ? file.error : (store?.error ?? null)
   // 还没有设置文件时也要前置暴露凭据后端不可用，不等用户点保存/导入才发现。

@@ -787,7 +787,7 @@ window.__ModuleLoader__.load({
             h(
               'div',
               { className: 'qw-tab-panel' },
-              !fields ? h('div', { className: 'qw-note' }, T.loading) : null,
+              !fields ? h('div', { className: 'qw-note' }, T.loadingSettings) : null,
 
               // 外部通道（脚本 / Agent）发起的配置写入：必须在界面里逐条人工点确认。
               gateItems.length

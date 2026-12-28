@@ -324,7 +324,9 @@ export function newSecret() {
  */
 export function probeKeystore(options = {}) {
   const now = Date.now()
-  if (!options.force && probeCache && now - probeCache.at < PROBE_TTL_MS) return probeCache
+  // cachedOnly：界面取详情时只复用启动链已探测的结果，不为读一次设置而同步起 PowerShell。
+  if (probeCache && (options.cachedOnly || (!options.force && now - probeCache.at < PROBE_TTL_MS))) return probeCache
+  if (options.cachedOnly) return null
   const alias = `${ENTRY_PREFIX}:probe:${machineTag().hash.slice(0, 8)}`
   let result
   try {
