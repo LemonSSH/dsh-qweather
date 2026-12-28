@@ -82,7 +82,6 @@ export const DEFAULTS = {
   dailyDays: 3,
   historyDays: 7,
   // 分钟级降水：未来 N 小时内无降水则隐藏该区块（8 / 12 / 24，默认 24）。
-  minutelyDryHours: 24,
   autoLocate: true,
   // IP 定位服务：auto 依次尝试全部内置服务；也可在设置 → 位置手动指定。
   ipProvider: 'auto',
@@ -129,7 +128,7 @@ export const DEFAULTS = {
 export const USER_AGENT = 'dsh-qweather/1.0'
 
 /** 与 package.json、client.meta.js、client-ui.js 的 CHUNKS_REV 保持一致。 */
-export const PLUGIN_VERSION = '0.1.13.261228'
+export const PLUGIN_VERSION = '0.1.14.261228'
 
 /**
  * 「设置 → 功能」的 API 调用分组（按开发文档的 API 分支划分）：
@@ -232,7 +231,6 @@ export const HOURLY_CHOICES = [8, 12, 24]
 export const DAILY_CHOICES = [3, 7]
 export const HISTORY_DAY_CHOICES = [3, 7, 10]
 /** 「设置 → 显示」：未来多少小时内无降水就不展示分钟级降水。 */
-export const MINUTELY_DRY_HOURS_CHOICES = [8, 12, 24]
 
 /** 胶囊自定义：可选最大宽度（px，0=不限）与字号（px）。 */
 export const CHIP_MAX_WIDTH_CHOICES = [0, 120, 180, 240, 320, 480]

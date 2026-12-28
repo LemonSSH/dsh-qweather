@@ -40,8 +40,6 @@ window.__ModuleLoader__.load({
       minutelyNoRain: 'No precipitation in the next 2 hours',
       minutelyRain: 'Rain',
       minutelySnow: 'Snow',
-      minutelyDryHours: 'Hide minutely precipitation when dry',
-      minutelyDryHoursHint: 'Hide the minutely precipitation section when no precipitation is forecast within the selected hours (default 24)',
       indices: 'Life indices',
       indicesEmpty: 'No life indices available',
       dayNightDay: 'Day',
@@ -105,7 +103,7 @@ window.__ModuleLoader__.load({
       uiLangOf,
 
       // 关于页信息：发新版本时改这里（版本号与 package.json 保持一致）。
-      PLUGIN_VERSION: '0.1.13.261228',
+      PLUGIN_VERSION: '0.1.14.261228',
       // 关于页标题旁的发布阶段徽标（Alpha / Beta / 稳定版留空）。
       PLUGIN_STAGE: 'Alpha',
       PLUGIN_AUTHOR: 'LemonSSH',

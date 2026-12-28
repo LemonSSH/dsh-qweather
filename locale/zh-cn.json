@@ -266,8 +266,6 @@
     "hourlyCount": "逐小时预报",
     "hoursUnit": "小时",
     "hourlyCountHint": "主窗口展示多少小时（默认 24）",
-    "minutelyDryHours": "无降水隐藏分钟级降水",
-    "minutelyDryHoursHint": "若未来所选小时内无降水，则不显示分钟级降水（默认 24 小时）",
     "dailyCount": "每日预报",
     "daysUnit": "天",
     "dailyCountHint": "主窗口展示多少天（默认 3）",

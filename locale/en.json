@@ -266,8 +266,6 @@
     "hourlyCount": "Hourly forecast",
     "hoursUnit": "hours",
     "hourlyCountHint": "How many hours the main window shows (default 24)",
-    "minutelyDryHours": "Hide minutely precipitation when dry",
-    "minutelyDryHoursHint": "Hide the minutely precipitation section when no precipitation is forecast within the selected hours (default 24)",
     "dailyCount": "Daily forecast",
     "daysUnit": "days",
     "dailyCountHint": "How many days the main window shows (default 3)",

@@ -3,7 +3,7 @@
  * 位置优先级：用户指定位置 > IPv6 公网 IP > GPS > IPv4 公网 IP；bot 可显式传地点。
  * 自动定位按 IPv6 公网 IP →（界面侧 GPS）→ IPv4 公网 IP 展开，见 location.js。
  */
-import { API_GROUPS, DEFAULTS, LOCATION_MISMATCH_KM, MINUTELY_DRY_HOURS_CHOICES, PRECIPITATION_LABEL, isApiGroupEnabled } from './constants.js'
+import { API_GROUPS, LOCATION_MISMATCH_KM, PRECIPITATION_LABEL, isApiGroupEnabled } from './constants.js'
 import { missingSettings } from './settings.js'
 import { resolveLocation, placeFromCoordinates } from './location.js'
 import {
@@ -53,29 +53,22 @@ export async function buildSummary(state, settings, override = null, options = {
     return { ok: false, configured: true, needsLocation: true, error: error?.message ?? String(error) }
   }
   const minutelyEnabled = isApiGroupEnabled(settings, 'apiMinutely')
-  const dryHours = MINUTELY_DRY_HOURS_CHOICES.includes(Number(settings.minutelyDryHours))
-    ? Number(settings.minutelyDryHours)
-    : DEFAULTS.minutelyDryHours
-  // 要判断未来 dryHours 小时是否有降水，逐小时预报至少取这么多小时；小窗仍只展示 hourlyHours 条。
-  const hourlyFetchHours = Math.max(settings.hourlyHours, minutelyEnabled ? dryHours : 0)
-  const [current, hourly, daily, air, alerts, indices] = await Promise.all([
+  const [current, hourly, daily, air, alerts, minutely, indices] = await Promise.all([
     optional(() => fetchCurrent(state, settings, place)),
-    optional(() => fetchHourly(state, settings, place, hourlyFetchHours)),
+    optional(() => fetchHourly(state, settings, place, settings.hourlyHours)),
     // 多取一天作「今天」，展示的是明天起的 dailyDays 天。
     optional(() => fetchDaily(state, settings, place, Math.min(settings.dailyDays + 1, 10))),
     isApiGroupEnabled(settings, 'apiAir') ? optional(() => fetchAir(state, settings, place)) : null,
     isApiGroupEnabled(settings, 'apiWarning') ? optional(() => fetchAlerts(state, settings, place)) : null,
+    minutelyEnabled ? optional(() => fetchMinutely(state, settings, place)) : null,
     isApiGroupEnabled(settings, 'apiIndices') ? optional(() => fetchIndices(state, settings, place)) : null,
   ])
   if (!current && !hourly && !daily) {
     return { ok: false, configured: true, error: msg('noData') }
   }
-  // 「设置 → 显示」：未来 dryHours 小时内逐小时预报既无降水量也无降水概率时，
-  // 不请求分钟级接口、不下发 minutely，天气小窗相应隐藏该区块。
-  const hasUpcomingPrecip = (Array.isArray(hourly?.hours) ? hourly.hours : []).slice(0, dryHours).some((hour) =>
-    (Number(hour.precipitation?.amount?.value) || 0) > 0 || (Number(hour.precipitation?.probability) || 0) > 0,
-  )
-  const minutely = minutelyEnabled && hasUpcomingPrecip ? await optional(() => fetchMinutely(state, settings, place)) : null
+  // 分钟级降水接口覆盖未来 2 小时；只有其中确有降水量才下发，天气小窗据此展示柱状图。
+  const minutelyPoints = Array.isArray(minutely?.minutely) ? minutely.minutely : []
+  const hasMinutelyPrecip = minutelyPoints.some((item) => (Number(item.precip) || 0) > 0)
   const condition = current?.condition ?? {}
   const firstDay = Array.isArray(daily?.days) ? daily.days[0] : null
   const airIndex = pickAirIndex(air?.indexes)
@@ -152,7 +145,6 @@ export async function buildSummary(state, settings, override = null, options = {
     autoLocate: settings.autoLocate,
     hourlyHours: settings.hourlyHours,
     dailyDays: settings.dailyDays,
-    minutelyDryHours: dryHours,
     dayNightDetail: settings.dayNightDetail,
     // 随摘要下发各 API 分组开关：客户端据此隐藏对应数据区块与功能项。
     apiEnabled: Object.fromEntries(API_GROUPS.map((group) => [group.key, isApiGroupEnabled(settings, group.key)])),
@@ -202,7 +194,7 @@ export async function buildSummary(state, settings, override = null, options = {
             : {}),
         }
       : null,
-    hourly: (Array.isArray(hourly?.hours) ? hourly.hours : []).slice(0, settings.hourlyHours).map((hour) => ({
+    hourly: (Array.isArray(hourly?.hours) ? hourly.hours : []).map((hour) => ({
       time: hourMinute(hour.forecastTime, place.tz),
       code: hour.condition?.code ?? '',
       text: hour.condition?.text ?? '',
@@ -218,12 +210,12 @@ export async function buildSummary(state, settings, override = null, options = {
     // 展示的是「明天 / 后天 / 大后天」；今天的数据用于标题区与天文区块。
     daily: (Array.isArray(daily?.days) ? daily.days.slice(1, settings.dailyDays + 1) : []).map(dayEntry),
     // 分钟级降水：未来 2 小时每 5 分钟一点的降水量（mm）与降水类型；
-    // 仅当 apiMinutely 开启且未来 minutelyDryHours 小时内有降水时下发。
+    // 仅当 apiMinutely 开启且未来两小时确有降水时下发，否则为 null（小窗隐藏该区块）。
     minutely:
-      minutelyEnabled && minutely
+      minutelyEnabled && hasMinutelyPrecip
         ? {
             summary: minutely.summary ?? '',
-            items: (Array.isArray(minutely.minutely) ? minutely.minutely : []).map((item) => ({
+            items: minutelyPoints.map((item) => ({
               time: hourMinute(item.fxTime, place.tz),
               precip: Number(item.precip) || 0,
               type: item.type === 'snow' ? 'snow' : 'rain',

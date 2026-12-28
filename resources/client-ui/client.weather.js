@@ -466,37 +466,35 @@ window.__ModuleLoader__.load({
             : null,
 
           // 分钟级降水：未来 2 小时每 5 分钟一柱，高度按该时段最大降水量归一化；
-          // 仅随 apiMinutely 开关开启时展示，关闭时整块隐藏。
-          ready && can('apiMinutely') && data?.minutely
+          // 仅当 apiMinutely 开启且未来两小时确有降水时展示柱状图。
+          ready && can('apiMinutely') && minutelyItems.length && maxMinutelyPrecip > 0
             ? section(
                 T.minutely,
-                minutelyItems.length
-                  ? [
-                      h(
-                        'div',
-                        { className: 'qw-minutely' },
-                        minutelyItems.map((item, index) => {
-                          const isSnow = item.type === 'snow'
-                          const precip = Number(item.precip) || 0
-                          const height = maxMinutelyPrecip > 0 ? Math.max(3, Math.round((precip / maxMinutelyPrecip) * 34)) : 3
-                          return h('div', {
-                            key: `${item.time}-${index}`,
-                            className: 'qw-minutely-bar',
-                            'data-snow': isSnow ? 'true' : undefined,
-                            style: { height: `${height}px` },
-                            title: `${item.time} ${isSnow ? T.minutelySnow : T.minutelyRain} ${precip} mm`,
-                          })
-                        }),
-                      ),
-                      h(
-                        'div',
-                        { className: 'qw-minutely-axis' },
-                        h('span', null, minutelyItems[0].time),
-                        h('span', null, maxMinutelyPrecip > 0 ? `${T.minutelyRain} ${maxMinutelyPrecip} mm` : T.minutelyNoRain),
-                        h('span', null, minutelyItems[minutelyItems.length - 1].time),
-                      ),
-                    ]
-                  : h('div', { className: 'qw-minutely-axis' }, h('span', null, data.minutely.summary || T.minutelyNoRain)),
+                [
+                  h(
+                    'div',
+                    { className: 'qw-minutely' },
+                    minutelyItems.map((item, index) => {
+                      const isSnow = item.type === 'snow'
+                      const precip = Number(item.precip) || 0
+                      const height = Math.max(3, Math.round((precip / maxMinutelyPrecip) * 34))
+                      return h('div', {
+                        key: `${item.time}-${index}`,
+                        className: 'qw-minutely-bar',
+                        'data-snow': isSnow ? 'true' : undefined,
+                        style: { height: `${height}px` },
+                        title: `${item.time} ${isSnow ? T.minutelySnow : T.minutelyRain} ${precip} mm`,
+                      })
+                    }),
+                  ),
+                  h(
+                    'div',
+                    { className: 'qw-minutely-axis' },
+                    h('span', null, minutelyItems[0].time),
+                    h('span', null, `${T.minutelyRain} ${maxMinutelyPrecip} mm`),
+                    h('span', null, minutelyItems[minutelyItems.length - 1].time),
+                  ),
+                ],
               )
             : null,
 
