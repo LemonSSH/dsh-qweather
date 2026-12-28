@@ -30,7 +30,7 @@ import {
   ymdOffset,
   shortDate,
 } from './format.js'
-import { asText } from './settings.js'
+import { asText, asPositiveInt } from './settings.js'
 import { isApiGroupEnabled } from './constants.js'
 import { msg } from './texts.js'
 

@@ -18,7 +18,7 @@ import { homedir } from 'node:os'
 import { dirname, join as joinPath } from 'node:path'
 import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { QWeatherError, safeErrorText } from './errors.js'
-import { DEFAULTS, API_GROUPS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, HISTORY_DAY_CHOICES, ICON_STYLE_CHOICES, CHIP_MAX_WIDTH_CHOICES, CHIP_FONT_SIZE_CHOICES, CHIP_TEMP_MODE_CHOICES, IP_PROVIDER_CHOICES, NETWORK_MODE_CHOICES, PROXY_TYPE_CHOICES, isApiGroupEnabled, localeFileOf } from './constants.js'
+import { DEFAULTS, API_GROUPS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, HISTORY_DAY_CHOICES, MINUTELY_DRY_HOURS_CHOICES, ICON_STYLE_CHOICES, CHIP_MAX_WIDTH_CHOICES, CHIP_FONT_SIZE_CHOICES, CHIP_TEMP_MODE_CHOICES, IP_PROVIDER_CHOICES, NETWORK_MODE_CHOICES, PROXY_TYPE_CHOICES, isApiGroupEnabled, localeFileOf } from './constants.js'
 import {
   readSettings,
   normalizeRefreshMinutes,
@@ -81,6 +81,7 @@ const FIELD_NORMALIZERS = {
   hourlyHours: (value) => normalizeChoice(value, HOURLY_CHOICES, DEFAULTS.hourlyHours),
   dailyDays: (value) => normalizeChoice(value, DAILY_CHOICES, DEFAULTS.dailyDays),
   historyDays: (value) => normalizeChoice(value, HISTORY_DAY_CHOICES, DEFAULTS.historyDays),
+  minutelyDryHours: (value) => normalizeChoice(value, MINUTELY_DRY_HOURS_CHOICES, DEFAULTS.minutelyDryHours),
   tempUnit: (value) => (value === 'f' ? 'f' : DEFAULTS.tempUnit),
   iconStyle: (value) => normalizeIconStyle(value),
   chipIcon: (value) => value !== false,
@@ -226,6 +227,7 @@ function publicSettings(settings) {
     refreshChoices: REFRESH_CHOICES,
     hourlyChoices: HOURLY_CHOICES,
     dailyChoices: DAILY_CHOICES,
+    minutelyDryHoursChoices: MINUTELY_DRY_HOURS_CHOICES,
     tempUnitChoices: ['c', 'f'],
     iconStyleChoices: ICON_STYLE_CHOICES,
     chipMaxWidthChoices: CHIP_MAX_WIDTH_CHOICES,
@@ -718,7 +720,7 @@ export function routeHandler(settings, state, store) {
         // 坐标无效的请求（abc、NaN）不带 override，免得用垃圾值污染缓存键。
         const override = Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null
         const apiFlags = API_GROUPS.map((group) => (isApiGroupEnabled(settings, group.key) ? '1' : '0')).join('')
-        const key = `summary:${apiFlags}:${settings.lang}:${settings.location}:${settings.hourlyHours}:${settings.dailyDays}:${settings.tempUnit}:${settings.iconStyle}:${settings.chipIcon}:${settings.chipPlace}:${settings.chipTemp}:${settings.chipTempMode}:${settings.chipHumidity}:${settings.chipAqi}:${settings.chipAlert}:${settings.chipMaxWidth}:${settings.chipFontSize}:${settings.dayNightDetail}:${override ? `${override.lat},${override.lon}` : ''}`
+        const key = `summary:${apiFlags}:${settings.lang}:${settings.location}:${settings.hourlyHours}:${settings.dailyDays}:${settings.minutelyDryHours}:${settings.tempUnit}:${settings.iconStyle}:${settings.chipIcon}:${settings.chipPlace}:${settings.chipTemp}:${settings.chipTempMode}:${settings.chipHumidity}:${settings.chipAqi}:${settings.chipAlert}:${settings.chipMaxWidth}:${settings.chipFontSize}:${settings.dayNightDetail}:${override ? `${override.lat},${override.lon}` : ''}`
         // 手动刷新（force=1）只丢弃摘要层缓存，让 updatedAt 重新生成；
         // 各接口自己的缓存仍按 cacheMinutes 生效，不会因点一次按钮就全量打接口。
         if (url.searchParams.get('force') === '1') state.cache.delete(key)

@@ -147,6 +147,9 @@ window.__ModuleLoader__.load({
         )
         const hourly = Array.isArray(data?.hourly) ? data.hourly : []
         const dailyList = Array.isArray(data?.daily) ? data.daily : []
+        const minutelyItems = Array.isArray(data?.minutely?.items) ? data.minutely.items : []
+        const maxMinutelyPrecip = Math.max(0, ...minutelyItems.map((item) => Number(item.precip) || 0))
+        const indices = Array.isArray(data?.indices) ? data.indices : []
         const unit = data?.tempUnit === 'f' ? 'f' : 'c'
         const deg = (value) => degree(toDisplayTemp(value, unit), unit)
         const uvValues = hourly.map((hour) => Number(hour.uv)).filter((value) => Number.isFinite(value))
@@ -462,6 +465,41 @@ window.__ModuleLoader__.load({
               )
             : null,
 
+          // 分钟级降水：未来 2 小时每 5 分钟一柱，高度按该时段最大降水量归一化；
+          // 仅随 apiMinutely 开关开启时展示，关闭时整块隐藏。
+          ready && can('apiMinutely') && data?.minutely
+            ? section(
+                T.minutely,
+                minutelyItems.length
+                  ? [
+                      h(
+                        'div',
+                        { className: 'qw-minutely' },
+                        minutelyItems.map((item, index) => {
+                          const isSnow = item.type === 'snow'
+                          const precip = Number(item.precip) || 0
+                          const height = maxMinutelyPrecip > 0 ? Math.max(3, Math.round((precip / maxMinutelyPrecip) * 34)) : 3
+                          return h('div', {
+                            key: `${item.time}-${index}`,
+                            className: 'qw-minutely-bar',
+                            'data-snow': isSnow ? 'true' : undefined,
+                            style: { height: `${height}px` },
+                            title: `${item.time} ${isSnow ? T.minutelySnow : T.minutelyRain} ${precip} mm`,
+                          })
+                        }),
+                      ),
+                      h(
+                        'div',
+                        { className: 'qw-minutely-axis' },
+                        h('span', null, minutelyItems[0].time),
+                        h('span', null, maxMinutelyPrecip > 0 ? `${T.minutelyRain} ${maxMinutelyPrecip} mm` : T.minutelyNoRain),
+                        h('span', null, minutelyItems[minutelyItems.length - 1].time),
+                      ),
+                    ]
+                  : h('div', { className: 'qw-minutely-axis' }, h('span', null, data.minutely.summary || T.minutelyNoRain)),
+              )
+            : null,
+
           ready && dailyList.length
             ? section(
                 T.daily.replace('{n}', String(dailyList.length)),
@@ -558,6 +596,31 @@ window.__ModuleLoader__.load({
                     )
                   : null,
                 // 接口归因原文集中在「设置 → 关于」页的「归因·和风天气」区块；通用归因见窗口右下角。
+              )
+            : null,
+
+          // 生活指数：今天全部类型（type=0），点击名称展开说明；仅随 apiIndices 开关展示。
+          ready && can('apiIndices')
+            ? section(
+                T.indices,
+                indices.length
+                  ? h(
+                      'div',
+                      { className: 'qw-indices' },
+                      indices.map((item, index) =>
+                        h(
+                          'details',
+                          { className: 'qw-index', key: `${item.type}-${index}` },
+                          h('summary', null,
+                            h('b', null, item.name),
+                            h('span', null, item.level),
+                            h('i', null, item.category),
+                          ),
+                          item.text ? h('p', null, item.text) : h('p', { className: 'qw-muted' }, T.indicesEmpty),
+                        ),
+                      ),
+                    )
+                  : h('div', { className: 'qw-muted' }, T.indicesEmpty),
               )
             : null,
 

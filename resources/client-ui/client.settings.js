@@ -31,6 +31,7 @@ window.__ModuleLoader__.load({
         iconStyle: 'line',
         ipProvider: 'auto',
         dayNightDetail: false,
+        minutelyDryHours: 24,
         chipIcon: true,
         chipPlace: true,
         chipTemp: true,
@@ -131,6 +132,7 @@ window.__ModuleLoader__.load({
         const [choices, setChoices] = React.useState(REFRESH_FALLBACK)
         const [hourlyChoices, setHourlyChoices] = React.useState([8, 12, 24])
         const [dailyChoices, setDailyChoices] = React.useState([3, 7])
+        const [minutelyDryHoursChoices, setMinutelyDryHoursChoices] = React.useState([8, 12, 24])
         const [chipMaxWidthChoices, setChipMaxWidthChoices] = React.useState([0, 120, 180, 240, 320, 480])
         const [chipFontSizeChoices, setChipFontSizeChoices] = React.useState([10, 11, 12, 14, 16, 18, 20, 24])
         const [chipTempModeChoices, setChipTempModeChoices] = React.useState(['today', 'now'])
@@ -178,6 +180,7 @@ window.__ModuleLoader__.load({
             if (Array.isArray(payload.refreshChoices) && payload.refreshChoices.length) setChoices(payload.refreshChoices)
             if (Array.isArray(payload.hourlyChoices) && payload.hourlyChoices.length) setHourlyChoices(payload.hourlyChoices)
             if (Array.isArray(payload.dailyChoices) && payload.dailyChoices.length) setDailyChoices(payload.dailyChoices)
+            if (Array.isArray(payload.minutelyDryHoursChoices) && payload.minutelyDryHoursChoices.length) setMinutelyDryHoursChoices(payload.minutelyDryHoursChoices)
             if (Array.isArray(payload.chipMaxWidthChoices) && payload.chipMaxWidthChoices.length) setChipMaxWidthChoices(payload.chipMaxWidthChoices)
             if (Array.isArray(payload.chipFontSizeChoices) && payload.chipFontSizeChoices.length) setChipFontSizeChoices(payload.chipFontSizeChoices)
             if (Array.isArray(payload.chipTempModeChoices) && payload.chipTempModeChoices.length) setChipTempModeChoices(payload.chipTempModeChoices)
@@ -975,6 +978,13 @@ window.__ModuleLoader__.load({
                       T.historyDaysHint,
                       [3, 7, 10].map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
                       7,
+                    ),
+                    selectField(
+                      'minutelyDryHours',
+                      T.minutelyDryHours,
+                      T.minutelyDryHoursHint,
+                      minutelyDryHoursChoices.map((hours) => ({ value: hours, label: `${hours} ${T.hoursUnit}` })),
+                      24,
                     ),
                     toggleField('dayNightDetail', T.dayNightDetail, T.dayNightDetailHint, false),
                     selectField(

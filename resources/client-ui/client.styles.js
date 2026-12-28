@@ -101,6 +101,18 @@ window.__ModuleLoader__.load({
 .qw-poll{display:inline-flex;align-items:baseline;gap:4px;padding:2px 7px;border-radius:999px;background:var(--dsw-alias-bg-layer-1);font-size:11px;font-variant-numeric:tabular-nums}
 .qw-poll b{font-weight:600}
 .qw-note{font-size:11px;color:var(--dsw-alias-label-secondary)}
+.qw-minutely{display:flex;align-items:flex-end;gap:2px;min-height:42px;padding:6px 7px;border-radius:8px;background:var(--dsw-alias-bg-layer-1);overflow-x:auto}
+.qw-minutely-bar{flex:1 0 6px;min-width:6px;max-width:14px;border-radius:3px 3px 1px 1px;background:var(--dsw-alias-brand-primary);opacity:.88}
+.qw-minutely-bar[data-snow="true"]{background:var(--dsw-alias-label-secondary)}
+.qw-minutely-axis{display:flex;justify-content:space-between;gap:8px;margin-top:3px;font-size:10px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.qw-indices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.qw-index{min-width:0;padding:5px 8px;border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
+.qw-index summary{cursor:pointer;display:flex;align-items:center;gap:5px;font-size:11px;list-style:none}
+.qw-index summary::-webkit-details-marker{display:none}
+.qw-index summary b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qw-index summary span{color:var(--dsw-alias-brand-primary);font-weight:600;white-space:nowrap}
+.qw-index summary i{font-style:normal;color:var(--dsw-alias-label-secondary);font-size:10px;margin-left:auto;white-space:nowrap}
+.qw-index p{margin:4px 0 0;font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-secondary)}
 .qw-error{font-size:11px;color:var(--dsw-alias-state-error-primary)}
 .qw-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:1px;border-top:1px solid var(--dsw-alias-border-l1)}
 .qw-button{padding:3px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}
