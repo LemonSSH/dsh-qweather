@@ -3,7 +3,7 @@
  * 所有请求走控制台分配的项目专属 API Host，并附带 JWT。
  */
 import { QWeatherError } from './errors.js'
-import { TTL_MINUTES, USER_AGENT } from './constants.js'
+import { TTL_MINUTES, USER_AGENT, matchApiGroup, isApiGroupEnabled } from './constants.js'
 import { accessToken, forgetToken } from './auth.js'
 import { msg, codeMessage } from './texts.js'
 import { normalizeApiHost } from './url-guard.js'
@@ -21,6 +21,10 @@ function httpMessage(status) {
 }
 
 export async function callApi(state, settings, pathname, params = {}) {
+  const group = matchApiGroup(pathname)
+  if (group && !isApiGroupEnabled(settings, group.key)) {
+    throw new QWeatherError(msg('apiDisabled', { name: msg(`apiGroup.${group.key}`) }), 'API_DISABLED')
+  }
   const allowFakeIp = settings.allowFakeIp !== false
   const host = normalizeApiHost(settings.apiHost, { allowFakeIp })
   if (!host) throw new QWeatherError(msg('invalidApiHost'), 'INVALID_HOST')

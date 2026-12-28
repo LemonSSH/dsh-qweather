@@ -59,10 +59,13 @@ export function apply(ctx, _config) {
   // 启动链只做一次只读能力探测：首启尚无设置文件时也能提前显示凭据后端不可用。
   const keystore = probeKeystore()
   if (!keystore.available && !store.error) store.error = msg('keystoreUnavailable', { reason: keystore.reason })
-  ctx.effect(
-    () => ctx.tools.register(toolDefinition(state, settings)),
-    'qweather: qweather tool',
-  )
+  let disposeTool = null
+  const refreshTool = () => {
+    if (disposeTool) disposeTool()
+    disposeTool = ctx.tools.register(toolDefinition(state, settings))
+  }
+  ctx.effect(refreshTool, 'qweather: qweather tool')
+  state.refreshTool = refreshTool
 
   const registerRoutes = (scope) => {
     const handler = routeHandler(settings, state, store)

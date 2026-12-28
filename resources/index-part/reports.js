@@ -30,10 +30,31 @@ import {
   ymdOffset,
   shortDate,
 } from './format.js'
-import { asText, asPositiveInt } from './settings.js'
+import { asText } from './settings.js'
+import { isApiGroupEnabled } from './constants.js'
+import { msg } from './texts.js'
 
 /** 参数夹取：非法 / 缺失用 fallback，结果限制在 [min, max]。 */
 const clampInt = (value, fallback, max, min = 1) => Math.min(Math.max(asPositiveInt(value, fallback), min), max)
+
+/** 来源归因：v7 接口在 refer.sources，太阳辐射在 metadata.attributions。 */
+const sourceLine = (body) => {
+  const sources = Array.isArray(body?.refer?.sources)
+    ? body.refer.sources
+    : Array.isArray(body?.metadata?.attributions)
+      ? body.metadata.attributions
+      : []
+  return sources.length ? `数据来源：${sources.join('、')}` : ''
+}
+
+/** 保留接口返回的原始本地时间（如 2021-02-06T03:48+08:00 → 02-06 03:48）。 */
+const localStamp = (iso) => String(iso ?? '').replace('T', ' ').slice(5, 16)
+
+/** 付费 API 未开启时的统一拒绝文案。 */
+const requireGroup = (settings, key) => {
+  if (isApiGroupEnabled(settings, key)) return
+  throw new QWeatherError(msg('apiDisabled', { name: msg(`apiGroup.${key}`) }), 'API_DISABLED')
+}
 
 const cityLine = (item) =>
   `${item.id} ${item.name} ${[item.adm1, item.adm2].filter(Boolean).join('/')} ${item.lat},${item.lon} 时区${item.tz || '-'}`
@@ -483,6 +504,173 @@ async function reportHistory(state, settings, place, input) {
   return lines.join('\n')
 }
 
+/** 热带气旋（台风）：mode=list 列表 / track 实况与路径 / forecast 预报路径。 */
+async function reportCyclone(state, settings, input) {
+  requireGroup(settings, 'apiCyclone')
+  const mode = String(input.mode ?? 'list').toLowerCase()
+  if (mode === 'list') {
+    const basin = String(input.basin ?? 'NP').toUpperCase()
+    if (basin !== 'NP') {
+      throw new QWeatherError('热带气旋目前仅支持西北太平洋 basin=NP', 'BAD_BASIN')
+    }
+    const currentYear = new Date().getUTCFullYear()
+    const year = clampInt(input.year, currentYear, currentYear, currentYear - 1)
+    const body = await cachedApi(state, settings, `storm:list:${year}`, 'stormList', API.stormList, { basin, year })
+    const storms = Array.isArray(body?.storm) ? body.storm : []
+    const lines = [`热带气旋列表 · ${basin} · ${year} 年`]
+    if (!storms.length) lines.push('暂无热带气旋记录')
+    for (const storm of storms) {
+      lines.push(`${storm.id} ${storm.name ?? '-'} ${storm.isActive === '1' ? '活跃' : '已结束'}`)
+    }
+    const source = sourceLine(body)
+    if (source) lines.push(source)
+    return lines.join('\n')
+  }
+  if (mode !== 'track' && mode !== 'forecast') {
+    throw new QWeatherError(`未知的 cyclone mode「${mode}」：可用 list / track / forecast`, 'BAD_MODE')
+  }
+  const stormid = asText(input.stormid)
+  if (!stormid) {
+    throw new QWeatherError('action=cyclone 的 mode=track / forecast 需要传入 stormid（如 NP2018）；可先用 mode=list 查询', 'NO_STORMID')
+  }
+  const isTrack = mode === 'track'
+  const cacheAction = isTrack ? 'stormTrack' : 'stormForecast'
+  const body = await cachedApi(state, settings, `storm:${mode}:${stormid}`, cacheAction, isTrack ? API.stormTrack : API.stormForecast, { stormid })
+  const pointLine = (point) => {
+    const radii = [30, 50, 64]
+      .map((km) => {
+        const r = point[`windRadius${km}`]
+        return r ? `${km}km风圈 ${r.neRadius ?? '-'}/${r.seRadius ?? '-'}/${r.swRadius ?? '-'}/${r.nwRadius ?? '-'}` : ''
+      })
+      .filter(Boolean)
+      .join('；')
+    return [
+      `${localStamp(point.pubTime ?? point.time)} ${point.type ?? '-'} ${point.lat ?? '-'},${point.lon ?? '-'}`,
+      `气压 ${point.pressure ?? '-'}hPa 风速 ${point.windSpeed ?? '-'}m/s 移动 ${point.moveDir ?? '-'} ${point.moveSpeed ?? '-'}km/h`,
+      radii,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }
+  const lines = [`热带气旋 ${stormid} ${isTrack ? '实况与路径' : '预报路径'}`]
+  if (isTrack && body?.now && Object.keys(body.now).length) {
+    if (body.isActive !== undefined) lines.push(`是否活跃：${body.isActive === '1' ? '是' : '否'}`)
+    lines.push(`当前：${pointLine(body.now)}`)
+  }
+  const points = Array.isArray(body?.[isTrack ? 'track' : 'forecast']) ? body[isTrack ? 'track' : 'forecast'] : []
+  if (!points.length) lines.push(isTrack ? '暂无路径记录' : '暂无预报路径（气旋可能已结束）')
+  else {
+    lines.push(`${isTrack ? '路径记录' : '预报点'}（${points.length} 条）`)
+    for (const point of points) lines.push(pointLine(point))
+  }
+  const source = sourceLine(body)
+  if (source) lines.push(source)
+  return lines.join('\n')
+}
+
+/** 潮汐：location 为潮汐观测站 LocationID（P 开头），date 为今天起未来 10 天。 */
+async function reportTide(state, settings, input) {
+  requireGroup(settings, 'apiOcean')
+  const query = asText(input.location) || settings.location
+  if (!query) {
+    throw new QWeatherError('action=tide 需要传入潮汐观测站 LocationID（如 P66981），或先用 action=lookup kind=poi poiType=TSTA 查询', 'NO_LOCATION')
+  }
+  let stationId = /^P\d{3,}$/i.test(query) ? query.toUpperCase() : ''
+  if (!stationId) {
+    const body = await cachedApi(state, settings, `poi:TSTA:${query}:${settings.apiLang}`, 'poi', API.poi, {
+      location: query,
+      type: 'TSTA',
+      number: 1,
+      lang: settings.apiLang,
+    })
+    stationId = asText(body?.poi?.[0]?.id)
+    if (!stationId) {
+      throw new QWeatherError(`未找到「${query}」附近的潮汐观测站：请传入 P 开头的观测站 ID，或用 action=lookup kind=poi poiType=TSTA 查询`, 'NOT_FOUND')
+    }
+  }
+  const today = ymd('Asia/Shanghai')
+  const latest = ymdOffset('Asia/Shanghai', 10)
+  const date = validDate(input.date) || today
+  if (date < today || date > latest) {
+    throw new QWeatherError(`潮汐只提供今天起未来 10 天的数据：date 需在 ${today}~${latest} 之间`, 'BAD_DATE')
+  }
+  const body = await cachedApi(state, settings, `tide:${stationId}:${date}`, 'tide', API.tide, {
+    location: stationId,
+    date,
+  })
+  const table = Array.isArray(body?.tideTable) ? body.tideTable : []
+  const hourly = Array.isArray(body?.tideHourly) ? body.tideHourly : []
+  const lines = [`${stationId} 潮汐 · ${shortDate(date)}`]
+  if (!table.length && !hourly.length) lines.push('暂无潮汐数据')
+  if (table.length) {
+    lines.push(`满潮 / 干潮（${table.length} 条）`)
+    for (const item of table) {
+      lines.push(`${localStamp(item.fxTime)} ${item.type === 'H' ? '满潮' : item.type === 'L' ? '干潮' : item.type ?? '-'} ${item.height ?? '-'} m`)
+    }
+  }
+  if (hourly.length) {
+    lines.push(`逐小时潮高（${hourly.length} 小时，米）`)
+    for (let i = 0; i < hourly.length; i += 6) {
+      lines.push(hourly.slice(i, i + 6).map((item) => `${localStamp(item.fxTime).slice(6)} ${item.height ?? '-'}`).join(' · '))
+    }
+  }
+  const source = sourceLine(body)
+  if (source) lines.push(source)
+  return { location: stationId, text: lines.join('\n') }
+}
+
+/** 太阳辐射预报：路径参数 lat/lon（最多两位小数），可选 hours / interval / extra / localTime。 */
+async function reportRadiation(state, settings, place, input) {
+  requireGroup(settings, 'apiSolarRadiation')
+  const lat = Number(place.lat).toFixed(2)
+  const lon = Number(place.lon).toFixed(2)
+  const hours = clampInt(input.hours, 24, 72)
+  const interval = [15, 30, 60].includes(Number(input.interval)) ? Number(input.interval) : 60
+  const extras = String(input.extra ?? '')
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter((item) => item === 'weather' || item === 'poa')
+  const extra = [...new Set(extras)].join(',')
+  const tilt = clampInt(input.tilt, 30, 90, 0)
+  const azimuth = clampInt(input.azimuth, 180, 359, 0)
+  const localTime = input.localTime === true ? 'true' : 'false'
+  const body = await cachedApi(
+    state,
+    settings,
+    `radiation:${lat}/${lon}:${hours}:${interval}:${extra}:${tilt}:${azimuth}:${localTime}`,
+    'radiation',
+    `${API.radiation}/${lat}/${lon}`,
+    {
+      hours,
+      interval,
+      extra: extra || undefined,
+      tilt: extra.includes('poa') ? tilt : undefined,
+      azimuth: extra.includes('poa') ? azimuth : undefined,
+      localTime,
+    },
+  )
+  const forecasts = Array.isArray(body?.forecasts) ? body.forecasts : []
+  const lines = [`${placeTitle(place)} 太阳辐射预报 · 每 ${interval} 分钟 / ${hours} 小时（${localTime === 'true' ? '当地时间' : 'UTC'}）`]
+  if (!forecasts.length) lines.push('暂无太阳辐射数据')
+  for (const item of forecasts) {
+    const parts = [
+      String(item.forecastTime ?? '').replace('T', ' ').replace('Z', ' UTC'),
+      `太阳方位 ${item.solarAngle?.azimuth ?? '-'}° 高度 ${item.solarAngle?.elevation ?? '-'}°`,
+      `DNI ${item.dni?.value ?? '-'} DHI ${item.dhi?.value ?? '-'} GHI ${item.ghi?.value ?? '-'} W/m²`,
+    ]
+    if (item.weather) {
+      parts.push(`气温 ${item.weather.temperature?.value ?? '-'}${item.weather.temperature?.unit ?? '°C'} 风速 ${item.weather.windSpeed?.value ?? '-'}${item.weather.windSpeed?.unit ?? 'm/s'} 湿度 ${item.weather.humidity ?? '-'}%`)
+    }
+    if (item.poa) {
+      parts.push(`POA 总 ${item.poa.global?.value ?? '-'} 直 ${item.poa.direct?.value ?? '-'} 散 ${item.poa.diffuse?.value ?? '-'} 反 ${item.poa.reflected?.value ?? '-'} W/m²`)
+    }
+    lines.push(parts.join(' · '))
+  }
+  const source = sourceLine(body)
+  if (source) lines.push(source)
+  return lines.join('\n')
+}
+
 /** action → 报告函数。签名统一为 (state, settings, place, input)，各实现忽略不需要的参数。 */
 const REPORTERS = {
   current: reportCurrent,
@@ -495,10 +683,13 @@ const REPORTERS = {
   minutely: reportMinutely,
   astro: reportAstro,
   solar: reportSolar,
+  radiation: reportRadiation,
 }
 
 export async function runReport(state, settings, action, input) {
   if (action === 'lookup') return reportLookup(state, settings, input)
+  if (action === 'cyclone') return { location: '', text: await reportCyclone(state, settings, input) }
+  if (action === 'tide') return reportTide(state, settings, input)
   const reporter = REPORTERS[action]
   if (!reporter) throw new QWeatherError(`未知 action「${action}」`, 'BAD_ACTION')
   const place = await resolveLocation(state, settings, input.location)

@@ -1,6 +1,6 @@
 # dsh-qweather · 和风天气 DSH 插件
 
-![version](https://img.shields.io/badge/version-0.1.5.261228-4c6ef5)
+![version](https://img.shields.io/badge/version-0.1.6.261228-4c6ef5)
 ![license](https://img.shields.io/badge/license-MIT-2f9e44)
 ![platform](https://img.shields.io/badge/platform-DeepSeek%20Harness%20(Web)-6c757d)
 ![auth](https://img.shields.io/badge/auth-JWT-2f9e44)
@@ -23,7 +23,7 @@
 - **界面三表面**：
   - 收起态胶囊：天气图标、地区、今日温度范围、湿度、AQI（按等级着色），有预警时带最高等级配色的警示三角；每一项都可在「设置 → 胶囊」里单独开关，还可以调整最大宽度与字号；
   - 天气小窗：实况 9 项、逐小时、多日预报、空气质量与全部污染物、紫外线分级、日出日落与月升月落、预警全文；标题栏可拖动、右下角可缩放，尺寸位置自动记忆；
-- 设置窗：「显示 / 胶囊 / 位置 / 凭据 / 维护 / 关于」六个选项卡，保存写回 profile 下 `.dsh-qweather` 目录的受保护设置文件，界面不回读私钥；「显示」页可在**线条 / 实心 / 双色 / 单色**四种天气图标画法间切换（下拉选择）；「胶囊」页可逐项开关胶囊内容并调整宽度与字号；「维护」页可**导出 / 导入设置**（导出为本插件专用的单文件格式并带完整性校验；导入只接受本插件新版导出文件）；「关于」页可**检查更新**（只读查询仓库里的 `market/index.json` 中的 `versions[].version`，不下载、不替换文件），插件也会在每日首次运行与每隔 12 小时自动检查一次。
+- 设置窗：「显示 / 胶囊 / 位置 / 网络 / 功能 / 凭据 / 维护 / 关于」八个选项卡，保存写回 profile 下 `.dsh-qweather` 目录的受保护设置文件，界面不回读私钥；「显示」页可在**线条 / 实心 / 双色 / 单色**四种天气图标画法间切换（下拉选择）；「胶囊」页可逐项开关胶囊内容并调整宽度与字号；「功能」页即 API 调用设置，可按开发文档的 API 分支开启 / 关闭调用（天气预报与 GeoAPI 为基础功能，强制启用；其余扩展功能默认开启；热带气旋、海洋数据、太阳辐射三个付费 API 默认关闭，关闭后工具与界面均不会请求对应接口）；「维护」页可**导出 / 导入设置**（导出为本插件专用的单文件格式并带完整性校验；导入只接受本插件新版导出文件）；「关于」页可**检查更新**（只读查询仓库里的 `market/index.json` 中的 `versions[].version`，不下载、不替换文件），插件也会在每日首次运行与每隔 12 小时自动检查一次。
 - **首次使用**：还没有凭据时，天气小窗只显示「设置」与「导入设置」两个入口——可以像新装一样逐项填写，也可以直接导入之前导出的设置文件。
 - **定位友好**：默认位置可留空——按**用户指定 > IPv6 公网 IP > 浏览器 GPS > IPv4 公网 IP > 时区推断** 依次解析；定位结果与手动位置相差超过 15 公里时给出对比卡片供一键切换。公网 IP 只用于向免费 GeoIP 服务查询地点，不写入缓存、不下发到界面、不进入日志。
 - **国际化**：界面与 Host 提示语全部在 `locale/*.json`，改文案不用动代码；下拉里的四个选项写明为「跟随系统 / 简体中文 / 繁體中文 / English」。简体文案文件是 `locale/zh-cn.json`（语言码仍是 `zh`，与和风接口的 `lang` 取值一致，只是文件名与 `zh-tw.json` 区分）。中文按字形分流：宿主 locale 是 `zh-TW` / `zh-HK` / `zh-Hant*` 时用繁体，其余中文用简体；`lang` 同时决定和风接口返回的数据语言。
@@ -185,8 +185,26 @@ Ed25519 密钥对**不是配置项**：私钥与公钥以固定文件名 `dsh-qw
 | `solar` | 太阳高度角与方位角，`time` 为当地 `HHmm` |
 | `lookup` | 地理检索：`kind=city` 城市 / `top` 热门城市 / `poi` 景点或潮汐站 / `nearby` 周边检索（`radius` 1–50 公里） |
 | `history` | 时光机：最近 10 天（不含今天）历史天气，仅接受 LocationID |
+| `cyclone` | 热带气旋（台风）· 付费：`mode=list` 年度列表（`basin=NP`、`year` 今年或去年）、`mode=track` 实况与路径、`mode=forecast` 预报路径（后两者需 `stormid`） |
+| `tide` | 潮汐 · 付费：`location` 为潮汐观测站 LocationID（`P` 开头，可由 `lookup kind=poi poiType=TSTA` 查询），`date` 为今天起未来 10 天，返回满潮 / 干潮与逐小时潮高 |
+| `radiation` | 太阳辐射预报 · 付费：`hours` 1–72、`interval` 15/30/60 分钟、`extra=weather,poa`（`poa` 可配 `tilt` 0–90 / `azimuth` 0–359）、`localTime` 切换本地时间 / UTC |
 
 工具返回整理好的文字报告：**数据侧文案**（天气现象、预警标题与详情、指数名、地点名等）由 `lang` 决定，切到 `zh-tw` 时和风直接返回繁体内容、切到 `en` 时返回英文；**报告骨架与字段标签**（"实况"、"逐小时预报 · N 小时"这类）仍是简体中文，未纳入双语化范围。可直接引用其中数值。`summary` 是唯一的 JSON 输出 action：`text` 是 JSON 字符串，`data` 是同一份对象。
+
+### API 调用设置（设置 → 功能）
+
+按[和风天气开发文档](https://dev.qweather.com/docs/api/)的 API 分支控制调用权限，开关立即热生效、无需重启插件：
+
+| 分组 | 对应接口 | 默认 | 可设置 |
+| --- | --- | --- | --- |
+| GeoAPI | `/geo/v2/` 城市 / 热门城市 / POI 检索 | 开 | 否（基础功能强制启用） |
+| 天气预报 | `/weather/v1/` 实时 / 每日 / 逐小时 | 开 | 否（基础功能强制启用） |
+| 天气预警 / 空气质量 / 生活指数 / 分钟级降水 / 历史天气 / 天文 | 各自对应分支 | 开 | 是（扩展功能） |
+| 热带气旋（台风） | `/v7/tropical/` 列表 / 路径 / 预报 | 关 | 是（付费） |
+| 海洋数据（潮汐） | `/v7/ocean/tide` | 关 | 是（付费） |
+| 太阳辐射 | `/solarradiation/v1/forecast/` | 关 | 是（付费） |
+
+基础功能按用户澄清固定为「天气预报」分支与实现它所需的 GeoAPI 分支；其余开发文档分支均属扩展功能。关闭的 API 由 `callApi` 统一拦截（返回 `API_DISABLED`），同时从 `qweather` 工具的 `action` 枚举中移除，模型与界面都不会再触发对应请求；开启付费 API 前请确认已在和风控制台开通相应套餐。
 
 ## Bot 调用
 
@@ -225,7 +243,7 @@ curl -X POST "$DSH_WEB_URL/qweather/bot" \
 
 ## 版本与发布约定
 
-版本号四处同源：`package.json` 的 `version`（`0.1.5+261228` 显示为 `0.1.5.261228`）、`client.meta.js` 的 `PLUGIN_VERSION`、入口 `client-ui.js` 的 `CHUNKS_REV`、Host `resources/index-part/constants.js` 的 `PLUGIN_VERSION`；顶部徽章 `badge/version-<显示版本>` 也随版本一起改。在线升级比较只看前三段语义版本，`+构建号` 与显示用的第四段不参与比较，因此 `0.1.5+261228` 与 `0.1.5.261228` 视为同一版。
+版本号四处同源：`package.json` 的 `version`（`0.1.6+261228` 显示为 `0.1.6.261228`）、`client.meta.js` 的 `PLUGIN_VERSION`、入口 `client-ui.js` 的 `CHUNKS_REV`、Host `resources/index-part/constants.js` 的 `PLUGIN_VERSION`；顶部徽章 `badge/version-<显示版本>` 也随版本一起改。在线升级比较只看前三段语义版本，`+构建号` 与显示用的第四段不参与比较，因此 `0.1.6+261228` 与 `0.1.6.261228` 视为同一版。
 
 - 版本号**只在发版时由维护者手动修改**；日常改动（界面调整、归因位置、文案与样式增删）不自动 bump；
 - 只希望浏览器重新拉取 `client.*.js` 分片时，touch 入口 `client-ui.js` 的 mtime 即可——分块 URL 的 revision 跟随入口文件的 mtime/大小，无须为缓存问题动版本号；

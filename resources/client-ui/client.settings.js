@@ -1,6 +1,6 @@
 /**
  * dsh-qweather Web UI 模块：设置窗（shell.overlay，独立于天气小窗）。
- * 七个选项卡：显示 / 胶囊 / 位置 / 网络 / 凭据 / 维护 / 关于。保存写回 Host 的独立设置文件，
+ * 八个选项卡：显示 / 胶囊 / 位置 / 网络 / API 调用 / 凭据 / 维护 / 关于。保存写回 Host 的独立设置文件，
  * 界面从不接触密钥文本；密钥文件与指纹的状态由 Host 实时复核，本机凭据被清理时在此确认后重置。
  * 非界面通道的配置写入会挂在「待确认」列表里，须在这里人工点允许才生效。
  * 「胶囊」页可逐项开关胶囊上的图标 / 地区 / 温度 / 湿度 / AQI / 预警，并调整最大宽度与字号。
@@ -54,7 +54,33 @@ window.__ModuleLoader__.load({
         httpProxyClearPassword: false,
         socks5ProxyClearPassword: false,
         allowFakeIp: true,
+        apiGeo: true,
+        apiWeather: true,
+        apiWarning: true,
+        apiAir: true,
+        apiIndices: true,
+        apiMinutely: true,
+        apiHistory: true,
+        apiAstronomy: true,
+        apiCyclone: false,
+        apiOcean: false,
+        apiSolarRadiation: false,
       }
+
+      /** 「API 调用」页固定的分组说明，与 Host 的 API_GROUPS 一一对应。 */
+      const API_GROUP_ROWS = [
+        { key: 'apiGeo', label: 'apiGroupApiGeo', required: true },
+        { key: 'apiWeather', label: 'apiGroupApiWeather', required: true },
+        { key: 'apiWarning', label: 'apiGroupApiWarning' },
+        { key: 'apiAir', label: 'apiGroupApiAir' },
+        { key: 'apiIndices', label: 'apiGroupApiIndices' },
+        { key: 'apiMinutely', label: 'apiGroupApiMinutely' },
+        { key: 'apiHistory', label: 'apiGroupApiHistory' },
+        { key: 'apiAstronomy', label: 'apiGroupApiAstronomy' },
+        { key: 'apiCyclone', label: 'apiGroupApiCyclone', paid: true },
+        { key: 'apiOcean', label: 'apiGroupApiOcean', paid: true },
+        { key: 'apiSolarRadiation', label: 'apiGroupApiSolarRadiation', paid: true },
+      ]
 
       /** POST 到同源路由并读回 JSON；始终带 JSON 头以满足 Host 的 CSRF 校验。 */
       const postJson = (path, payload) =>
@@ -694,6 +720,7 @@ window.__ModuleLoader__.load({
               tab('chip', T.tabChip),
               tab('location', T.tabLocation),
               tab('network', T.tabNetwork),
+              tab('api', T.tabApi),
               tab('credentials', T.tabCredentials),
               tab('maintenance', T.tabMaintenance),
               tab('about', T.tabAbout),
@@ -979,6 +1006,34 @@ window.__ModuleLoader__.load({
                         },
                         T.relocate,
                       ),
+                    ),
+                  )
+                : null,
+
+              fields && state.tab === 'api'
+                ? h(
+                    'div',
+                    { className: 'qw-form' },
+                    h('div', { className: 'qw-note' }, T.apiGroupsHint),
+                    API_GROUP_ROWS.map((group) =>
+                      group.required
+                        ? h(
+                            'div',
+                            { className: 'qw-row-between', key: group.key },
+                            h(
+                              'div',
+                              { style: { display: 'flex', flexDirection: 'column', gap: '1px' } },
+                              h('span', { style: { fontSize: '12px' } }, T[group.label]),
+                              h('span', { className: 'qw-note' }, T.apiGroupBaseHint),
+                            ),
+                            h('span', { className: 'qw-note' }, T.apiGroupForced),
+                          )
+                        : toggleField(
+                            group.key,
+                            T[group.label],
+                            group.paid ? T.apiGroupPaidHint : T.apiGroupOptionalHint,
+                            !group.paid,
+                          ),
                     ),
                   )
                 : null,

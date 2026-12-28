@@ -109,6 +109,7 @@ export async function importSettings(body, hooks = {}) {
     }
     Object.assign(settings, normalized)
     setMessagesLang(settings.apiLang)
+    state?.refreshTool?.()
     store.error = null
     clearAuth(state)
     state.cache.clear()

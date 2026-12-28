@@ -102,6 +102,17 @@ export const STORE_KEYS = [
   'socks5ProxyUsername',
   'socks5ProxyPassword',
   'allowFakeIp',
+  'apiGeo',
+  'apiWeather',
+  'apiWarning',
+  'apiAir',
+  'apiIndices',
+  'apiMinutely',
+  'apiHistory',
+  'apiAstronomy',
+  'apiCyclone',
+  'apiOcean',
+  'apiSolarRadiation',
 ]
 
 /** 「重置设置」写回的显式默认值：所有字段回到出厂值，凭据及自定义覆盖（含 updateUrl）清空。 */

@@ -18,7 +18,7 @@ import { homedir } from 'node:os'
 import { dirname, join as joinPath } from 'node:path'
 import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { QWeatherError, safeErrorText } from './errors.js'
-import { DEFAULTS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, ICON_STYLE_CHOICES, CHIP_MAX_WIDTH_CHOICES, CHIP_FONT_SIZE_CHOICES, CHIP_TEMP_MODE_CHOICES, IP_PROVIDER_CHOICES, NETWORK_MODE_CHOICES, PROXY_TYPE_CHOICES, localeFileOf } from './constants.js'
+import { DEFAULTS, API_GROUPS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, ICON_STYLE_CHOICES, CHIP_MAX_WIDTH_CHOICES, CHIP_FONT_SIZE_CHOICES, CHIP_TEMP_MODE_CHOICES, IP_PROVIDER_CHOICES, NETWORK_MODE_CHOICES, PROXY_TYPE_CHOICES, localeFileOf } from './constants.js'
 import {
   readSettings,
   normalizeRefreshMinutes,
@@ -104,6 +104,10 @@ const FIELD_NORMALIZERS = {
     if (!text) return ''
     return isHexDigest(text) ? text : undefined
   },
+}
+// API 调用开关：基础功能组强制启用，不接受写入；其余按布尔值显式保存。
+for (const group of API_GROUPS) {
+  FIELD_NORMALIZERS[group.key] = group.required ? () => undefined : (value) => value === true
 }
 
 function sendJson(response, status, value) {
@@ -323,6 +327,8 @@ function commitStore(state, settings, store, patch, rewire) {
   Object.assign(settings, readSettings(merged, store.path))
   // 语言可能就在这次保存里改了：Host 提示语字典跟着设置走。
   setMessagesLang(settings.apiLang)
+  // API 开关 / 语言变了：工具定义与可调用 action 列表要跟着刷新。
+  state.refreshTool?.()
   if (rewire) {
     clearAuth(state)
     state.cache.clear()
@@ -356,6 +362,7 @@ async function resetLocalCredentials(hooks = {}) {
   }
   Object.assign(settings, readSettings(RESET_VALUES, store.path))
   setMessagesLang(settings.apiLang)
+  state.refreshTool?.()
   clearAuth(state)
   state.cache.clear()
   store.error = null

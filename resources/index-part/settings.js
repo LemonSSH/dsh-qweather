@@ -15,6 +15,7 @@ import {
   IP_PROVIDER_CHOICES,
   NETWORK_MODE_CHOICES,
   PROXY_TYPE_CHOICES,
+  API_GROUPS,
   normalizeLocaleCode,
 } from './constants.js'
 import { msg } from './texts.js'
@@ -115,6 +116,10 @@ export function readSettings(config, storePath = '') {
   const pair = storePath ? keyPairPaths(storePath) : { private: '', public: '' }
   const privateKeyPath = pair.private && existsSync(pair.private) ? pair.private : ''
   const publicKeyPath = pair.public && existsSync(pair.public) ? pair.public : ''
+  // 「设置 → 功能」：基础 API 强制启用，扩展 / 付费 API 按显式开关生效。
+  const apiGroups = Object.fromEntries(
+    API_GROUPS.map((group) => [group.key, group.required ? true : raw[group.key] === true]),
+  )
   return {
     apiHost: normalizeHost(asText(raw.apiHost), { allowFakeIp }),
     projectId: asText(raw.projectId),
@@ -161,6 +166,7 @@ export function readSettings(config, storePath = '') {
     // 升级入口：随独立设置文件保存，不给界面改，由部署方在文件里配置。
     // 只保留安全的 https 公网地址，避免导入的设置文件把检查请求导向内网。
     updateUrl: normalizeSecureUrl(raw.updateUrl, { allowFakeIp }),
+    ...apiGroups,
   }
 }
 
