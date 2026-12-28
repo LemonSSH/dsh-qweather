@@ -118,6 +118,16 @@ window.__ModuleLoader__.load({
         const state = runtime.useStore()
         const windowUi = useWindowChrome()
         const [fields, setFields] = React.useState(null)
+        // 用户每次就地修改表单都会推进 epoch；异步 loadDetail 回来时若 epoch 变了就保留用户编辑，
+        // 避免打开设置时仍在途的详情请求把刚点下的 API 开关覆盖回原值。
+        const fieldsEpoch = React.useRef(0)
+        const setFieldsRaw = React.useCallback((updater) => {
+          setFields(updater)
+        }, [])
+        const setUserFields = React.useCallback((updater) => {
+          fieldsEpoch.current += 1
+          setFields(updater)
+        }, [])
         const [choices, setChoices] = React.useState(REFRESH_FALLBACK)
         const [hourlyChoices, setHourlyChoices] = React.useState([8, 12, 24])
         const [dailyChoices, setDailyChoices] = React.useState([3, 7])
@@ -145,18 +155,23 @@ window.__ModuleLoader__.load({
         const publicInput = React.useRef(null)
         const importInput = React.useRef(null)
         const open = state.settingsOpen
+        const openRef = React.useRef(open)
+        openRef.current = open
         const updateState = state.update ?? { busy: false, result: null, error: '', checkedAt: 0 }
 
         const loadDetail = React.useCallback(async () => {
+          const epoch = fieldsEpoch.current
           try {
             const payload = await callJson('/qweather/settings')
-            setFields({
-              ...(payload.fields ?? {}),
-              httpProxyPassword: '',
-              socks5ProxyPassword: '',
-              httpProxyClearPassword: false,
-              socks5ProxyClearPassword: false,
-            })
+            if (openRef.current && fieldsEpoch.current === epoch) {
+              setFieldsRaw({
+                ...(payload.fields ?? {}),
+                httpProxyPassword: '',
+                socks5ProxyPassword: '',
+                httpProxyClearPassword: false,
+                socks5ProxyClearPassword: false,
+              })
+            }
             // 界面通道凭据：之后的写请求带上它，人工点击不再触发额外门槛。
             setUiToken(payload.uiToken)
             setDetail(payload)
@@ -168,9 +183,9 @@ window.__ModuleLoader__.load({
             if (Array.isArray(payload.chipTempModeChoices) && payload.chipTempModeChoices.length) setChipTempModeChoices(payload.chipTempModeChoices)
             if (Array.isArray(payload.ipProviderChoices) && payload.ipProviderChoices.length) setIpProviderChoices(payload.ipProviderChoices)
           } catch {
-            setFields({ ...EMPTY_FIELDS })
+            if (openRef.current && fieldsEpoch.current === epoch) setFieldsRaw({ ...EMPTY_FIELDS })
           }
-        }, [])
+        }, [setFieldsRaw])
 
         /** 外部写入的待确认列表：设置窗打开期间每 3 秒轮询一次。 */
         const pollGate = React.useCallback(async () => {
@@ -203,6 +218,10 @@ window.__ModuleLoader__.load({
             patch({ update: { busy: false, result: null, error: '', checkedAt: 0 } })
             loadDetail()
             void pollGate()
+          } else {
+            // 关闭时清掉上一轮的字段快照：下次打开先显示「正在加载设置…」，
+            // 不会拿旧值渲染开关，也不给在途详情请求留下覆盖新点击的机会。
+            setFieldsRaw(null)
           }
         }, [open, loadDetail, pollGate])
 
@@ -217,7 +236,7 @@ window.__ModuleLoader__.load({
 
         const set = (name) => (event) => {
           const value = event.target.value
-          setFields((current) => {
+          setUserFields((current) => {
             const next = { ...(current ?? {}), [name]: value }
             if (name === 'httpProxyPassword' && value) delete next.httpProxyClearPassword
             if (name === 'socks5ProxyPassword' && value) delete next.socks5ProxyClearPassword
@@ -552,7 +571,7 @@ window.__ModuleLoader__.load({
                 'aria-checked': isOn(fields),
                 'aria-label': label,
                 'data-on': isOn(fields) ? 'true' : 'false',
-                onClick: () => setFields((current) => ({ ...(current ?? {}), [name]: !isOn(current) })),
+                onClick: () => setUserFields((current) => ({ ...(current ?? {}), [name]: !isOn(current) })),
               },
               h('i'),
             ),
@@ -590,14 +609,14 @@ window.__ModuleLoader__.load({
                 'data-on': on ? 'true' : 'false',
                 onClick: () => {
                   if (on) {
-                    setFields((current) => ({ ...(current ?? {}), [name]: false }))
+                    setUserFields((current) => ({ ...(current ?? {}), [name]: false }))
                     return
                   }
                   setPaidConfirm({
                     label,
                     yes: () => {
                       setPaidConfirm(null)
-                      setFields((current) => ({ ...(current ?? {}), [name]: true }))
+                      setUserFields((current) => ({ ...(current ?? {}), [name]: true }))
                     },
                     no: () => {
                       setPaidConfirm(null)
@@ -653,7 +672,7 @@ window.__ModuleLoader__.load({
                       {
                         type: 'button',
                         className: 'qw-link',
-                        onClick: () => setFields((current) => ({ ...(current ?? {}), [passKey]: '', [clearKey]: true })),
+                        onClick: () => setUserFields((current) => ({ ...(current ?? {}), [passKey]: '', [clearKey]: true })),
                       },
                       T.proxyPasswordClear,
                     )
@@ -1028,7 +1047,7 @@ window.__ModuleLoader__.load({
                           'data-on': fields.autoLocate !== false ? 'true' : 'false',
                           onClick: () => {
                             const next = fields.autoLocate === false
-                            setFields((current) => ({ ...(current ?? {}), autoLocate: next }))
+                            setUserFields((current) => ({ ...(current ?? {}), autoLocate: next }))
                             if (next) detectLocation()
                           },
                         },
