@@ -143,6 +143,11 @@ export function ttlFor(settings, action) {
  * map 可选地把响应体整理成报告 / 摘要更趁手的小对象。
  */
 export function cachedApi(state, settings, key, action, pathname, params, map) {
+  // 中央准入门槛要在读缓存之前：关闭分组后，TTL 内的旧响应也不能再被任何调用路径命中。
+  const group = matchApiGroup(pathname)
+  if (group && !isApiGroupEnabled(settings, group.key)) {
+    return Promise.reject(new QWeatherError(msg('apiDisabled', { name: msg(`apiGroup.${group.key}`) }), 'API_DISABLED'))
+  }
   return cachedRequest(state, key, ttlFor(settings, action), async () => {
     const body = await callApi(state, settings, pathname, params)
     return map ? map(body) : body

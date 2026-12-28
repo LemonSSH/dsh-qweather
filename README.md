@@ -1,6 +1,6 @@
 # dsh-qweather · 和风天气 DSH 插件
 
-![version](https://img.shields.io/badge/version-0.1.6.261228-4c6ef5)
+![version](https://img.shields.io/badge/version-0.1.8.261228-4c6ef5)
 ![license](https://img.shields.io/badge/license-MIT-2f9e44)
 ![platform](https://img.shields.io/badge/platform-DeepSeek%20Harness%20(Web)-6c757d)
 ![auth](https://img.shields.io/badge/auth-JWT-2f9e44)
@@ -92,6 +92,7 @@ Web UI 不再是一个大文件：入口 `resources/client-ui/client-ui.js` 只�
 | `refreshMinutes` | | `15` | 界面自动刷新间隔，仅接受 10/15/20/30/60，越界就近取 |
 | `hourlyHours` | | `24` | 小窗逐小时条数：8 / 12 / 24 |
 | `dailyDays` | | `3` | 小窗未来天数（从明天起）：3 / 7 |
+| `historyDays` | | `7` | 历史天气小窗可选日期范围（不含今天）：3 / 7 / 10 天 |
 | `autoLocate` | | `true` | 关闭后完全不请求 GPS、不查 GeoIP |
 | `ipProvider` | | `auto` | 公网 IP 查询提供商：`auto` 优先尝试 MyIP.la，再依次回退 ipinfo.io / ip-api.com / ipapi.co；也可指定 `myip` / `ipinfo` / `ipapi` / `ipapi-co` 只使用其中一个 |
 | `dayNightDetail` | | `false` | 多日预报是否展开日间（7:00–19:00）/夜间（19:00–次日 7:00）详细预报 |
@@ -204,7 +205,7 @@ Ed25519 密钥对**不是配置项**：私钥与公钥以固定文件名 `dsh-qw
 | 海洋数据（潮汐） | `/v7/ocean/tide` | 关 | 是（付费） |
 | 太阳辐射 | `/solarradiation/v1/forecast/` | 关 | 是（付费） |
 
-基础功能按用户澄清固定为「天气预报」分支与实现它所需的 GeoAPI 分支；其余开发文档分支均属扩展功能。关闭的 API 由 `callApi` 统一拦截（返回 `API_DISABLED`），同时从 `qweather` 工具的 `action` 枚举中移除，模型与界面都不会再触发对应请求；开启付费 API 前请确认已在和风控制台开通相应套餐。
+基础功能按用户澄清固定为「天气预报」分支与实现它所需的 GeoAPI 分支；其余开发文档分支均属扩展功能，免费扩展默认开启。设置窗「功能」页在免费扩展开关下方以「付费 API」提示行单独列出三项付费开关（默认关闭，仅「付费 API」加红加粗），排布参照「设置 → 网络」的安全选项；开启任一付费 API 需经就地二次确认，确认文案中的「付费 API」同样加红加粗。关闭的 API 由 `callApi` 统一拦截（返回 `API_DISABLED`），同时从 `qweather` 工具的 `action` 枚举中移除，模型与界面都不会再触发对应请求；开启付费 API 前请确认已在和风控制台开通相应套餐。
 
 ## Bot 调用
 
@@ -243,7 +244,7 @@ curl -X POST "$DSH_WEB_URL/qweather/bot" \
 
 ## 版本与发布约定
 
-版本号四处同源：`package.json` 的 `version`（`0.1.6+261228` 显示为 `0.1.6.261228`）、`client.meta.js` 的 `PLUGIN_VERSION`、入口 `client-ui.js` 的 `CHUNKS_REV`、Host `resources/index-part/constants.js` 的 `PLUGIN_VERSION`；顶部徽章 `badge/version-<显示版本>` 也随版本一起改。在线升级比较只看前三段语义版本，`+构建号` 与显示用的第四段不参与比较，因此 `0.1.6+261228` 与 `0.1.6.261228` 视为同一版。
+版本号四处同源：`package.json` 的 `version`（`0.1.8+261228` 显示为 `0.1.8.261228`）、`client.meta.js` 的 `PLUGIN_VERSION`、入口 `client-ui.js` 的 `CHUNKS_REV`、Host `resources/index-part/constants.js` 的 `PLUGIN_VERSION`；顶部徽章 `badge/version-<显示版本>` 也随版本一起改。在线升级比较只看前三段语义版本，`+构建号` 与显示用的第四段不参与比较，因此 `0.1.8+261228` 与 `0.1.8.261228` 视为同一版。
 
 - 版本号**只在发版时由维护者手动修改**；日常改动（界面调整、归因位置、文案与样式增删）不自动 bump；
 - 只希望浏览器重新拉取 `client.*.js` 分片时，touch 入口 `client-ui.js` 的 mtime 即可——分块 URL 的 revision 跟随入口文件的 mtime/大小，无须为缓存问题动版本号；

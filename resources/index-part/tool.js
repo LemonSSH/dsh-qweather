@@ -9,7 +9,7 @@ import { runReport } from './reports.js'
 const TOOL_DESCRIPTION = [
   '和风天气 (QWeather) 查询。',
   'action：summary 结构化天气汇总（JSON，含实况 / 今日 / 逐小时 / 多日 / 空气质量 / 预警，适合 bot 直接读取后总结）；',
-  'current 实时天气（附生效预警摘要）；hourly 逐小时天气；daily 每日天气（含日出日落与月相）；alerts 预警详情；',
+  'current 实时天气（附生效预警摘要）；hourly 逐小时天气；daily 每日天气（天文扩展开启时含日出日落与月相）；alerts 预警详情；',
   'air 空气质量（scope=now 实时 / hourly 未来 24 小时 / daily 未来 3 天）；indices 生活指数；minutely 未来两小时分钟级降水；',
   'astro 日出日落与月相；solar 太阳高度角与方位角；lookup 地理检索（kind=city 城市 / top 热门城市 / poi 景点与潮汐站 / nearby 周边搜）；',
   'history 时光机（最近 10 天、不含今天的历史天气）；',

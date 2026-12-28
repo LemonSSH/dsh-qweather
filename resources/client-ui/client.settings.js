@@ -67,7 +67,7 @@ window.__ModuleLoader__.load({
         apiSolarRadiation: false,
       }
 
-      /** 「API 调用」页固定的分组说明，与 Host 的 API_GROUPS 一一对应。 */
+      /** 「功能」页免费 API 分组，与 Host 的 API_GROUPS 一一对应（基础功能 + 免费扩展）。 */
       const API_GROUP_ROWS = [
         { key: 'apiGeo', label: 'apiGroupApiGeo', required: true },
         { key: 'apiWeather', label: 'apiGroupApiWeather', required: true },
@@ -77,6 +77,10 @@ window.__ModuleLoader__.load({
         { key: 'apiMinutely', label: 'apiGroupApiMinutely' },
         { key: 'apiHistory', label: 'apiGroupApiHistory' },
         { key: 'apiAstronomy', label: 'apiGroupApiAstronomy' },
+      ]
+
+      /** 「功能」页付费 API 单独列出，默认关闭。 */
+      const API_PAID_ROWS = [
         { key: 'apiCyclone', label: 'apiGroupApiCyclone', paid: true },
         { key: 'apiOcean', label: 'apiGroupApiOcean', paid: true },
         { key: 'apiSolarRadiation', label: 'apiGroupApiSolarRadiation', paid: true },
@@ -131,6 +135,8 @@ window.__ModuleLoader__.load({
         const [keyBusy, setKeyBusy] = React.useState(false)
         // 原生 confirm 被 webview 拦掉时，就地渲染同一套确认流程：{ message, yes, no }
         const [keyConfirm, setKeyConfirm] = React.useState(null)
+        // 启用付费 API 的就地二次确认：{ label, yes, no }，付费名称在确认文案中加红加粗。
+        const [paidConfirm, setPaidConfirm] = React.useState(null)
         // 待确认的外部写入请求（Agent / 脚本通道发起的），来自 /qweather/gate/pending。
         const [gateItems, setGateItems] = React.useState([])
         // 本机凭据重置按钮的二次确认状态。
@@ -192,6 +198,7 @@ window.__ModuleLoader__.load({
             setTransferState({ busy: false, action: '', status: '' })
             setKeyBusy(false)
             setKeyConfirm(null)
+            setPaidConfirm(null)
             setKeyResetState({ busy: false, label: '', armed: false })
             patch({ update: { busy: false, result: null, error: '', checkedAt: 0 } })
             loadDetail()
@@ -552,6 +559,58 @@ window.__ModuleLoader__.load({
           )
         }
 
+        /** 付费 API 开关：开启时先就地二次确认，关闭直接生效。 */
+        const paidToggleField = (group) => {
+          const name = group.key
+          const label = T[group.label]
+          const on = fields?.[name] === true
+          return h(
+            'div',
+            { className: 'qw-row-between', key: name },
+              h(
+                'div',
+                { style: { display: 'flex', flexDirection: 'column', gap: '1px' } },
+                h('span', { style: { fontSize: '12px' } }, label),
+                h(
+                  'span',
+                  { className: 'qw-note' },
+                  T.apiGroupPaidHintPrefix,
+                  h('span', { className: 'qw-paid' }, T.apiGroupPaidInline),
+                  T.apiGroupPaidHintTail,
+                ),
+              ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'qw-switch',
+                role: 'switch',
+                'aria-checked': on,
+                'aria-label': label,
+                'data-on': on ? 'true' : 'false',
+                onClick: () => {
+                  if (on) {
+                    setFields((current) => ({ ...(current ?? {}), [name]: false }))
+                    return
+                  }
+                  setPaidConfirm({
+                    label,
+                    yes: () => {
+                      setPaidConfirm(null)
+                      setFields((current) => ({ ...(current ?? {}), [name]: true }))
+                    },
+                    no: () => {
+                      setPaidConfirm(null)
+                      setStatus(T.paidApiCancelled)
+                    },
+                  })
+                },
+              },
+              h('i'),
+            ),
+          )
+        }
+
         /** 凭据页隐藏的密钥文件输入：私钥 / 公钥只差 ref 与 onChange。 */
         const keyFileInput = (ref, onChange) =>
           h('input', {
@@ -891,6 +950,13 @@ window.__ModuleLoader__.load({
                       dailyChoices.map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
                       3,
                     ),
+                    selectField(
+                      'historyDays',
+                      T.historyDays,
+                      T.historyDaysHint,
+                      [3, 7, 10].map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
+                      7,
+                    ),
                     toggleField('dayNightDetail', T.dayNightDetail, T.dayNightDetailHint, false),
                     selectField(
                       'refreshMinutes',
@@ -918,8 +984,8 @@ window.__ModuleLoader__.load({
                       'today',
                     ),
                     toggleField('chipHumidity', T.chipHumidity, T.chipHumidityHint),
-                    toggleField('chipAqi', T.chipAqi, T.chipAqiHint),
-                    toggleField('chipAlert', T.chipAlert, T.chipAlertHint),
+                    fields.apiAir !== false ? toggleField('chipAqi', T.chipAqi, T.chipAqiHint) : null,
+                    fields.apiWarning !== false ? toggleField('chipAlert', T.chipAlert, T.chipAlertHint) : null,
                     selectField(
                       'chipMaxWidth',
                       T.chipMaxWidth,
@@ -1028,13 +1094,31 @@ window.__ModuleLoader__.load({
                             ),
                             h('span', { className: 'qw-note' }, T.apiGroupForced),
                           )
-                        : toggleField(
-                            group.key,
-                            T[group.label],
-                            group.paid ? T.apiGroupPaidHint : T.apiGroupOptionalHint,
-                            !group.paid,
-                          ),
+                        : toggleField(group.key, T[group.label], T.apiGroupOptionalHint, true),
                     ),
+                    h('div', { className: 'qw-note qw-paid', style: { marginTop: '10px' } }, T.apiGroupPaidSection),
+                    API_PAID_ROWS.map((group) => paidToggleField(group)),
+                    paidConfirm
+                      ? h(
+                          'div',
+                          { className: 'qw-paid-confirm', key: 'paid-confirm', role: 'alertdialog' },
+                          h(
+                            'div',
+                            null,
+                            T.paidApiEnableConfirm,
+                            h('span', { className: 'qw-paid' }, T.apiGroupPaidInline),
+                            T.paidApiEnableConfirmOpen,
+                            paidConfirm.label,
+                            T.paidApiEnableConfirmTail,
+                          ),
+                          h(
+                            'div',
+                            { className: 'qw-row-between', style: { marginTop: '6px' } },
+                            h('button', { type: 'button', className: 'qw-button qw-danger', onClick: paidConfirm.yes }, T.confirm),
+                            h('button', { type: 'button', className: 'qw-button', onClick: paidConfirm.no }, T.cancel),
+                          ),
+                        )
+                      : null,
                   )
                 : null,
 

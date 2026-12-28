@@ -18,7 +18,7 @@ import { homedir } from 'node:os'
 import { dirname, join as joinPath } from 'node:path'
 import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { QWeatherError, safeErrorText } from './errors.js'
-import { DEFAULTS, API_GROUPS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, ICON_STYLE_CHOICES, CHIP_MAX_WIDTH_CHOICES, CHIP_FONT_SIZE_CHOICES, CHIP_TEMP_MODE_CHOICES, IP_PROVIDER_CHOICES, NETWORK_MODE_CHOICES, PROXY_TYPE_CHOICES, localeFileOf } from './constants.js'
+import { DEFAULTS, API_GROUPS, REFRESH_CHOICES, HOURLY_CHOICES, DAILY_CHOICES, HISTORY_DAY_CHOICES, ICON_STYLE_CHOICES, CHIP_MAX_WIDTH_CHOICES, CHIP_FONT_SIZE_CHOICES, CHIP_TEMP_MODE_CHOICES, IP_PROVIDER_CHOICES, NETWORK_MODE_CHOICES, PROXY_TYPE_CHOICES, isApiGroupEnabled, localeFileOf } from './constants.js'
 import {
   readSettings,
   normalizeRefreshMinutes,
@@ -50,6 +50,7 @@ import { issueUiToken, isValidUiToken, authorizeConfigWrite, listPending, resolv
 import { exportSettings, importSettings } from './transfer.js'
 import { cachedRequest } from './request.js'
 import { buildSummary } from './summary.js'
+import { buildHistory } from './history.js'
 import { buildBotSummary } from './bot.js'
 import { locatePlace, locateFailureHint } from './location.js'
 import { checkUpdate } from './update.js'
@@ -79,6 +80,7 @@ const FIELD_NORMALIZERS = {
   dayNightDetail: (value) => value === true,
   hourlyHours: (value) => normalizeChoice(value, HOURLY_CHOICES, DEFAULTS.hourlyHours),
   dailyDays: (value) => normalizeChoice(value, DAILY_CHOICES, DEFAULTS.dailyDays),
+  historyDays: (value) => normalizeChoice(value, HISTORY_DAY_CHOICES, DEFAULTS.historyDays),
   tempUnit: (value) => (value === 'f' ? 'f' : DEFAULTS.tempUnit),
   iconStyle: (value) => normalizeIconStyle(value),
   chipIcon: (value) => value !== false,
@@ -105,9 +107,13 @@ const FIELD_NORMALIZERS = {
     return isHexDigest(text) ? text : undefined
   },
 }
-// API 调用开关：基础功能组强制启用，不接受写入；其余按布尔值显式保存。
+// API 调用开关：基础功能组强制启用，不接受写入；免费扩展默认开、付费 API 默认关。
 for (const group of API_GROUPS) {
-  FIELD_NORMALIZERS[group.key] = group.required ? () => undefined : (value) => value === true
+  FIELD_NORMALIZERS[group.key] = group.required
+    ? () => undefined
+    : group.paid
+      ? (value) => value === true
+      : (value) => value !== false
 }
 
 function sendJson(response, status, value) {
@@ -711,7 +717,8 @@ export function routeHandler(settings, state, store) {
         const lon = numberParam(url, 'lon')
         // 坐标无效的请求（abc、NaN）不带 override，免得用垃圾值污染缓存键。
         const override = Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null
-        const key = `summary:${settings.location}:${settings.hourlyHours}:${settings.dailyDays}:${settings.tempUnit}:${settings.iconStyle}:${settings.chipIcon}:${settings.chipPlace}:${settings.chipTemp}:${settings.chipTempMode}:${settings.chipHumidity}:${settings.chipAqi}:${settings.chipAlert}:${settings.chipMaxWidth}:${settings.chipFontSize}:${settings.dayNightDetail}:${override ? `${override.lat},${override.lon}` : ''}`
+        const apiFlags = API_GROUPS.map((group) => (isApiGroupEnabled(settings, group.key) ? '1' : '0')).join('')
+        const key = `summary:${apiFlags}:${settings.lang}:${settings.location}:${settings.hourlyHours}:${settings.dailyDays}:${settings.tempUnit}:${settings.iconStyle}:${settings.chipIcon}:${settings.chipPlace}:${settings.chipTemp}:${settings.chipTempMode}:${settings.chipHumidity}:${settings.chipAqi}:${settings.chipAlert}:${settings.chipMaxWidth}:${settings.chipFontSize}:${settings.dayNightDetail}:${override ? `${override.lat},${override.lon}` : ''}`
         // 手动刷新（force=1）只丢弃摘要层缓存，让 updatedAt 重新生成；
         // 各接口自己的缓存仍按 cacheMinutes 生效，不会因点一次按钮就全量打接口。
         if (url.searchParams.get('force') === '1') state.cache.delete(key)
@@ -719,6 +726,12 @@ export function routeHandler(settings, state, store) {
           buildSummary(state, settings, override),
         )
         return sendJson(response, 200, summary)
+      }
+      if (request.method === 'GET' && pathname === '/qweather/history') {
+        const date = String(url.searchParams.get('date') ?? '')
+        const lat = numberParam(url, 'lat')
+        const lon = numberParam(url, 'lon')
+        return sendJson(response, 200, await buildHistory(state, settings, { date, lat, lon }))
       }
       if (request.method === 'GET' && pathname.startsWith('/qweather/locale/')) {
         const lang = pathname.slice('/qweather/locale/'.length)

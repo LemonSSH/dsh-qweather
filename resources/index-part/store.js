@@ -78,6 +78,7 @@ export const STORE_KEYS = [
   'refreshMinutes',
   'hourlyHours',
   'dailyDays',
+  'historyDays',
   'autoLocate',
   'ipProvider',
   'dayNightDetail',

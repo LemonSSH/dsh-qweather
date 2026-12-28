@@ -61,7 +61,7 @@ const cityLine = (item) =>
 
 async function reportCurrent(state, settings, place) {
   // 预警与实况彼此独立，并行请求省一个来回。
-  const alertsPromise = safeAlerts(state, settings, place)
+  const alertsPromise = isApiGroupEnabled(settings, 'apiWarning') ? safeAlerts(state, settings, place) : Promise.resolve(null)
   const body = await fetchCurrent(state, settings, place)
   const condition = body?.condition ?? {}
   const wind = body?.wind ?? {}
@@ -107,8 +107,11 @@ async function reportDaily(state, settings, place, input) {
     const astro = day.astro ?? {}
     const chanceProbability = Number(precipitation.probability)
     const chance = Number.isFinite(chanceProbability) && chanceProbability > 0 ? `(${percent(chanceProbability)})` : ''
+    const astroText = isApiGroupEnabled(settings, 'apiAstronomy')
+      ? ` 日出${hourMinute(astro.sunrise, place.tz)} 日落${hourMinute(astro.sunset, place.tz)} ${moonPhaseName(astro.moonPhase)}`
+      : ''
     lines.push(
-      `${monthDay(day.forecastStartTime, place.tz)} 白天${daytime.condition?.text ?? '-'} / 夜间${nighttime.condition?.text ?? '-'} ${round(day.temperatureMin?.value)}~${round(day.temperatureMax?.value)}°C 降水${round(precipitation.amount?.value, 1)}mm${chance} 紫外线${round(day.uvIndexMax)} 日出${hourMinute(astro.sunrise, place.tz)} 日落${hourMinute(astro.sunset, place.tz)} ${moonPhaseName(astro.moonPhase)}`,
+      `${monthDay(day.forecastStartTime, place.tz)} 白天${daytime.condition?.text ?? '-'} / 夜间${nighttime.condition?.text ?? '-'} ${round(day.temperatureMin?.value)}~${round(day.temperatureMax?.value)}°C 降水${round(precipitation.amount?.value, 1)}mm${chance} 紫外线${round(day.uvIndexMax)}${astroText}`,
     )
   }
   return lines.join('\n')

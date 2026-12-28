@@ -1,0 +1,222 @@
+/**
+ * dsh-qweather Web UI 模块：历史天气独立浮窗（shell.overlay）。
+ * 由天气小窗标题行「刷新」后方的历史按钮打开；日期范围来自「设置 → 显示」的
+ * historyDays（3 / 7 / 10 天，不含今天），并随 apiHistory / apiAstronomy 开关显隐。
+ * 浮窗外壳、拖拽/缩放与 Firefox 门户均复用 browser 注入的渲染层，不另起一套事件逻辑。
+ */
+window.__ModuleLoader__.load({
+  id: '@LemonSSH/dsh-qweather',
+  chunk: 'client.history.js',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+
+    return function createHistory(runtime, format, browser) {
+      const { T, callJson, useStore, setHistoryOpen, setWeatherOpen } = runtime
+      const { FloatingWindow, useWindowChrome } = browser
+      const { degree, toDisplayTemp, degRange, percentOf } = format
+
+      const num = (value, digits = 1) => {
+        const parsed = Number(value)
+        return Number.isFinite(parsed) ? parsed.toFixed(digits) : '–'
+      }
+      const poll = (label, value, note) =>
+        h(
+          'span',
+          { className: 'qw-poll' },
+          h('span', { className: 'qw-muted' }, label),
+          h('b', null, value),
+          note ? h('span', { className: 'qw-muted' }, note) : null,
+        )
+      const section = (title, ...body) =>
+        h('div', null, h('div', { className: 'qw-caption' }, h('span', null, title)), ...body)
+
+      function HistoryWindow() {
+        const state = useStore()
+        const windowUi = useWindowChrome()
+        const [date, setDate] = React.useState('')
+        const [history, setHistory] = React.useState(null)
+        const [busy, setBusy] = React.useState(false)
+        const data = state.data
+        const place = data?.place ?? null
+        const enabled = state.historyOpen && data?.ok === true && data?.apiEnabled?.apiHistory !== false
+        const astroEnabled = data?.apiEnabled?.apiAstronomy !== false
+        const unit = data?.tempUnit === 'f' ? 'f' : 'c'
+        const deg = (value) => degree(toDisplayTemp(value, unit), unit)
+        const coord =
+          place && Number.isFinite(Number(place.lat)) && Number.isFinite(Number(place.lon))
+            ? `&lat=${encodeURIComponent(place.lat)}&lon=${encodeURIComponent(place.lon)}`
+            : ''
+        const query = `${date ? `date=${encodeURIComponent(date)}` : ''}${date && coord ? coord : coord ? coord.slice(1) : ''}`
+
+        React.useEffect(() => {
+          if (!enabled) return undefined
+          let cancelled = false
+          setBusy(true)
+          callJson(`/qweather/history${query ? `?${query}` : ''}`)
+            .then((result) => {
+              if (!cancelled) setHistory(result?.ok === true ? result : null)
+            })
+            .catch(() => {
+              if (!cancelled) setHistory(null)
+            })
+            .finally(() => {
+              if (!cancelled) setBusy(false)
+            })
+          return () => {
+            cancelled = true
+          }
+        }, [enabled, query, astroEnabled, place?.id])
+
+        // 设置里的日期范围缩小后，清掉已不在可选列表中的日期，避免停留在越界日期。
+        React.useEffect(() => {
+          if (!date || !Array.isArray(history?.dates) || !history.dates.length) return
+          if (!history.dates.includes(date)) setDate('')
+        }, [history?.dates, date])
+
+        if (!state.historyOpen) return null
+
+        const dates = Array.isArray(history?.dates) ? history.dates : []
+        const hourly = Array.isArray(history?.hourly) ? history.hourly : []
+        const sources = Array.isArray(history?.sources) ? history.sources : []
+        const active = history?.date || date || dates[0] || ''
+
+        return h(
+          FloatingWindow,
+          {
+            label: `${T.title} · ${T.history}`,
+            onClose: () => setHistoryOpen(false),
+            style: windowUi.style,
+            boxRef: windowUi.boxRef,
+            grip: windowUi.renderGrip(T.resize ?? 'Resize'),
+            scroll: false,
+          },
+          h(
+            'div',
+            { className: 'qw-head qw-head--compact', onPointerDown: windowUi.startDrag },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'qw-close qw-back',
+                'data-no-drag': 'true',
+                onClick: () => setWeatherOpen(true),
+                'aria-label': T.back,
+                title: T.back,
+              },
+              h(
+                'svg',
+                { viewBox: '0 0 24 24', width: 16, height: 16, 'aria-hidden': 'true', style: { display: 'block' } },
+                h('path', {
+                  d: 'M11 18l-6-6 6-6M5 12h14',
+                  fill: 'none',
+                  stroke: 'currentColor',
+                  strokeWidth: 2,
+                  strokeLinecap: 'round',
+                  strokeLinejoin: 'round',
+                }),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'qw-head-main' },
+              h(
+                'div',
+                { className: 'qw-head-title' },
+                h('span', null, T.history),
+                (history?.place?.name ?? place?.name)
+                  ? h('span', { className: 'qw-head-region' }, history?.place?.name ?? place?.name)
+                  : null,
+              ),
+            ),
+            h('button', { type: 'button', className: 'qw-close', 'data-no-drag': 'true', onClick: () => setHistoryOpen(false), 'aria-label': T.close, title: T.close }, '✕'),
+          ),
+          h(
+            'div',
+            { className: 'qw-history-body' },
+            !enabled
+              ? h('div', { className: 'qw-error' }, T.historyEmpty)
+              : h(
+                  'div',
+                  null,
+                  h(
+                    'div',
+                    { className: 'qw-note', style: { marginBottom: '7px' } },
+                    T.historyHint.replace('{days}', String((history?.days ?? dates.length) || 7)),
+                  ),
+                  h(
+                    'div',
+                    { className: 'qw-history-dates', role: 'group', 'aria-label': T.historyDate },
+                    dates.map((item) =>
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          key: item,
+                          className: 'qw-history-date',
+                          'data-active': item === active ? 'true' : undefined,
+                          'data-no-drag': 'true',
+                          disabled: busy,
+                          onClick: () => setDate(item),
+                        },
+                        `${Number(item.slice(4, 6))}/${Number(item.slice(6, 8))}`,
+                      ),
+                    ),
+                  ),
+                  busy
+                    ? h('div', { className: 'qw-note', style: { marginTop: '8px' } }, T.loading)
+                    : history
+                      ? h(
+                          'div',
+                          { style: { marginTop: '10px', display: 'grid', gap: '10px' } },
+                          section(
+                            T.historyDaily,
+                            h(
+                              'div',
+                              { className: 'qw-polls' },
+                              poll(T.historyDaily, degRange(history.tempMin, history.tempMax, unit)),
+                              poll(T.humidity, percentOf(history.humidity)),
+                              poll(T.precip, `${num(history.precip, 1)} mm`),
+                              poll(T.pressure, `${num(history.pressure, 0)} hPa`),
+                              astroEnabled ? poll(T.sunrise, history.sunrise ?? '–') : null,
+                              astroEnabled ? poll(T.sunset, history.sunset ?? '–') : null,
+                            ),
+                          ),
+                          hourly.length
+                            ? section(
+                                `${T.historyHourly} · ${hourly.length}`,
+                                h(
+                                  'div',
+                                  null,
+                                  hourly.map((hour, index) =>
+                                    h(
+                                      'div',
+                                      { key: `${hour.time}-${index}`, className: 'qw-history-hour' },
+                                      h('span', null, hour.time),
+                                      h('span', { className: 'qw-muted' }, hour.text || '–'),
+                                      h('span', null, deg(hour.temp)),
+                                      h('span', { className: 'qw-muted' }, `${T.humidity} ${percentOf(hour.humidity)}`),
+                                      h('span', { className: 'qw-muted' }, `${T.precip} ${num(hour.precip, 1)} mm`),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : null,
+                          sources.length
+                            ? h(
+                                'div',
+                                { className: 'qw-note' },
+                                `${T.historySources}：${sources.join('、')}`,
+                              )
+                            : null,
+                        )
+                      : h('div', { className: 'qw-note', style: { marginTop: '8px' } }, T.historyEmpty),
+                ),
+          ),
+        )
+      }
+
+      return HistoryWindow
+    }
+  },
+})
