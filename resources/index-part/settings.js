@@ -17,6 +17,7 @@ import {
   NETWORK_MODE_CHOICES,
   PROXY_TYPE_CHOICES,
   API_GROUPS,
+  BASIC_QUOTA,
   normalizeLocaleCode,
 } from './constants.js'
 import { msg } from './texts.js'
@@ -171,6 +172,8 @@ export function readSettings(config, storePath = '') {
     // 升级入口：随独立设置文件保存，不给界面改，由部署方在文件里配置。
     // 只保留安全的 https 公网地址，避免导入的设置文件把检查请求导向内网。
     updateUrl: normalizeSecureUrl(raw.updateUrl, { allowFakeIp }),
+    // 「设置 → 用量」提醒阈值：限制在 1..50000（免费额度上限），非法值回退 47500。
+    usageReminder: asPositiveInt(raw.usageReminder, DEFAULTS.usageReminder, BASIC_QUOTA.freeLimit),
     ...apiGroups,
   }
 }

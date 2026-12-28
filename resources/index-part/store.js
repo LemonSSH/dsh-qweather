@@ -114,6 +114,7 @@ export const STORE_KEYS = [
   'apiCyclone',
   'apiOcean',
   'apiSolarRadiation',
+  'usageReminder',
 ]
 
 /** 「重置设置」写回的显式默认值：所有字段回到出厂值，凭据及自定义覆盖（含 updateUrl）清空。 */

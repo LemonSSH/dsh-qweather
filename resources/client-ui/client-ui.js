@@ -10,7 +10,7 @@
  *     format（数值格式化）、transfer（设置导入/导出）、icons（SVG 天气图标）、
  *     renderbase（基本与通用渲染）、chromium / firefox（按内核二选一的浏览器渲染层）、
  *     chip（胶囊，内容/宽度/字号/温度模式由「设置 → 胶囊」驱动）、
- *     weather（天气小窗，降水统一展示量/概率、无降水不再显示 0 mm，预警卡片默认折叠长文本、时间按定位城市时区显示）、settings（设置窗，含「胶囊」自定义页）。
+ *     weather（天气小窗，降水统一展示量/概率、无降水不再显示 0 mm，预警卡片默认折叠长文本、时间按定位城市时区显示）、settings（设置窗，含「胶囊」自定义页）、user（设置窗「用量」页）。
  *     history（历史天气独立小窗，跟随天气小窗刷新按钮后的历史按钮打开，随 apiHistory 开关显隐）、
  *
  * 数据来自 Host 半边的同源路由 /qweather/*；私钥只在 Host 进程里。
@@ -20,7 +20,7 @@
  */
 
 /** 分块缓存的版本戳：与主版本（package.json / client.meta.js）保持同步，测试会校验一致。 */
-const CHUNKS_REV = '0.1.14.261228'
+const CHUNKS_REV = '0.1.15.261228'
 
 /** 语言包最多等多久；超时就用兜底文案先把界面挂上，之后不再阻塞。 */
 const UI_TEXT_TIMEOUT_MS = 2500
@@ -44,6 +44,7 @@ window.__ModuleLoader__.load({
       './client.weather.js',
       './client.history.js',
       './client.settings.js',
+      './client.user.js',
     ]
 
     /** 等一会儿（不阻塞别的装配工作）。 */
@@ -109,7 +110,7 @@ window.__ModuleLoader__.load({
 
         // 按需装配：全部 chunk 就绪后才注册槽位，避免组件用半套依赖渲染。
         assemble()
-          .then(([meta, styles, runtime, formatMod, transferMod, iconsMod, baseMod, chipMod, weatherMod, historyMod, settingsMod]) => {
+          .then(([meta, styles, runtime, formatMod, transferMod, iconsMod, baseMod, chipMod, weatherMod, historyMod, settingsMod, userMod]) => {
             if (!alive) return
             // runtime/styles/meta 分片导出纯对象；format/icons/chip 等导出创建函数，
             // 由入口注入依赖后得到实例（chunk 之间不得互相同步 require，依赖全走这里）。
@@ -128,7 +129,8 @@ window.__ModuleLoader__.load({
                 const WeatherChip = chipMod(runtime, format, icons, styles.CSS, browser)
                 const HistoryWindow = historyMod(runtime, format, browser)
                 const WeatherWindow = weatherMod(runtime, format, icons, browser, meta, transfer)
-                const SettingsWindow = settingsMod(runtime, format, icons, browser, meta, transfer)
+                const usage = userMod(runtime)
+                const SettingsWindow = settingsMod(runtime, format, icons, browser, meta, transfer, usage)
 
                 const register = () => {
                   if (!alive) return

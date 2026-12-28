@@ -8,6 +8,7 @@ import { accessToken, forgetToken } from './auth.js'
 import { msg, codeMessage } from './texts.js'
 import { normalizeApiHost } from './url-guard.js'
 import { proxiedFetch } from './proxy.js'
+import { assertUsageAllowed, recordBasicRequest } from './usage.js'
 
 /** 单次 API 响应体上限：防止异常端点用超大响应耗尽内存。 */
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
@@ -25,6 +26,8 @@ export async function callApi(state, settings, pathname, params = {}) {
   if (group && !isApiGroupEnabled(settings, group.key)) {
     throw new QWeatherError(msg('apiDisabled', { name: msg(`apiGroup.${group.key}`) }), 'API_DISABLED')
   }
+  // 基础 API 月度配额门槛与计数（付费分组及控制台统计不计入免费额度）。
+  if (group && !group.paid) assertUsageAllowed(state, settings)
   const allowFakeIp = settings.allowFakeIp !== false
   const host = normalizeApiHost(settings.apiHost, { allowFakeIp })
   if (!host) throw new QWeatherError(msg('invalidApiHost'), 'INVALID_HOST')
@@ -34,6 +37,7 @@ export async function callApi(state, settings, pathname, params = {}) {
     url.searchParams.set(key, String(value))
   }
   const token = await accessToken(state, settings)
+  if (group && !group.paid) recordBasicRequest(state, settings)
   let response
   try {
     response = await proxiedFetch(url, settings, {

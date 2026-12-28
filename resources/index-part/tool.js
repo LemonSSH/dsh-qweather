@@ -5,6 +5,7 @@ import { OUTPUT_SCHEMA, enabledActions } from './constants.js'
 import { missingSettings } from './settings.js'
 import { buildBotSummary } from './bot.js'
 import { runReport } from './reports.js'
+import { usageNotice } from './usage.js'
 
 const TOOL_DESCRIPTION = [
   '和风天气 (QWeather) 查询。',
@@ -148,12 +149,14 @@ export function toolDefinition(state, settings) {
           `和风天气插件尚未配置完整，缺少：${missing.join('、')}。请在天气胶囊的「设置 → 凭据」里填写并保存，设置存于 dsh-qweather-userprofile.yml。`,
         )
       }
+      const notice = usageNotice(state, settings)
       if (action === 'summary') {
         const payload = await buildBotSummary(state, settings, input)
-        return { action: 'summary', location: payload.location, text: JSON.stringify(payload), data: payload }
+        const data = notice ? { ...payload, usageNotice: notice } : payload
+        return { action: 'summary', location: payload.location, text: JSON.stringify(data), data }
       }
       const report = await runReport(state, settings, action, input)
-      return { action, location: report.location, text: report.text }
+      return { action, location: report.location, text: notice ? `${report.text}\n\n${notice}` : report.text }
     },
   }
 }

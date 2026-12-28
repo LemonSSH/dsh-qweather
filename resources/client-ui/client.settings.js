@@ -1,6 +1,6 @@
 /**
  * dsh-qweather Web UI 模块：设置窗（shell.overlay，独立于天气小窗）。
- * 八个选项卡：显示 / 胶囊 / 位置 / 网络 / API 调用 / 凭据 / 维护 / 关于。保存写回 Host 的独立设置文件，
+ * 九个选项卡：显示 / 胶囊 / 位置 / 网络 / API 调用 / 用量 / 凭据 / 维护 / 关于。保存写回 Host 的独立设置文件，
  * 界面从不接触密钥文本；密钥文件与指纹的状态由 Host 实时复核，本机凭据被清理时在此确认后重置。
  * 非界面通道的配置写入会挂在「待确认」列表里，须在这里人工点允许才生效。
  * 「胶囊」页可逐项开关胶囊上的图标 / 地区 / 温度 / 湿度 / AQI / 预警，并调整最大宽度与字号。
@@ -12,7 +12,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
-    return function createSettings(runtime, format, icons, browser, meta, transfer) {
+    return function createSettings(runtime, format, icons, browser, meta, transfer, usage) {
       const { T, patch, refresh, detectLocation, setWeatherOpen, setSettingsOpen, callJson, checkUpdate, locateLabel, writeHeaders, setUiToken } = runtime
       const { importSettings: importSettingsFile, exportSettings: exportSettingsFile } = transfer
       const { FloatingWindow, useWindowChrome } = browser
@@ -65,6 +65,7 @@ window.__ModuleLoader__.load({
         apiCyclone: false,
         apiOcean: false,
         apiSolarRadiation: false,
+        usageReminder: 47500,
       }
 
       /** 「功能」页免费 API 分组，与 Host 的 API_GROUPS 一一对应（基础功能 + 免费扩展）。 */
@@ -102,6 +103,7 @@ window.__ModuleLoader__.load({
         'store.resetCredentials': T.gateActionCredReset,
         'keys.generate': T.gateActionKeygen,
         'keys.import': T.gateActionKeyImport,
+        'usage.continue': T.gateActionUsageContinue,
       }
 
       /** 外链兜底：只接受无用户信息的 https 绝对地址，避免远端升级索引塞入危险协议或伪装域名。 */
@@ -799,6 +801,7 @@ window.__ModuleLoader__.load({
               tab('location', T.tabLocation),
               tab('network', T.tabNetwork),
               tab('api', T.tabApi),
+              tab('usage', T.tabUsage),
               tab('credentials', T.tabCredentials),
               tab('maintenance', T.tabMaintenance),
               tab('about', T.tabAbout),
@@ -1139,6 +1142,10 @@ window.__ModuleLoader__.load({
                         )
                       : null,
                   )
+                : null,
+
+              fields && state.tab === 'usage' && usage?.UsagePanel
+                ? h(usage.UsagePanel, { key: 'usage-panel', fields, setUserFields })
                 : null,
 
               fields && state.tab === 'network'

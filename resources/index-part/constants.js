@@ -72,6 +72,21 @@ export const TTL_MINUTES = {
   radiation: 30,
 }
 
+/**
+ * 和风天气「天气和基础服务」价格分组（基础 API）：0–50000 次/自然月免费，
+ * 之后 950000 次按 ¥0.0007/次阶梯计费。计数在每个自然月 1 日 00:00（本机时间）重置。
+ * 台风/海洋与太阳辐照属于另外的付费分组，不计入这份免费额度。
+ */
+export const BASIC_QUOTA = {
+  freeLimit: 50_000,
+  defaultReminder: 47_500,
+  minReminder: 1,
+  pricePerCall: 0.0007,
+}
+
+/** 控制台 API：最近 24 小时请求量统计（成功与错误分别列出）。 */
+export const CONSOLE_STATS_PATH = '/metrics/v1/stats'
+
 export const DEFAULTS = {
   lang: 'auto',
   tempUnit: 'c',
@@ -122,13 +137,15 @@ export const DEFAULTS = {
   apiCyclone: false,
   apiOcean: false,
   apiSolarRadiation: false,
+  // 「设置 → 用量」：基础 API 本月调用次数提醒阈值（默认 47500，达到 50000 暂停）。
+  usageReminder: BASIC_QUOTA.defaultReminder,
 }
 
 /** 所有对外 HTTP（天气、GeoIP、更新检查）共用的标识。 */
 export const USER_AGENT = 'dsh-qweather/1.0'
 
 /** 与 package.json、client.meta.js、client-ui.js 的 CHUNKS_REV 保持一致。 */
-export const PLUGIN_VERSION = '0.1.14.261228'
+export const PLUGIN_VERSION = '0.1.15.261228'
 
 /**
  * 「设置 → 功能」的 API 调用分组（按开发文档的 API 分支划分）：

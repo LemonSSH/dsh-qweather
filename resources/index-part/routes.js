@@ -55,6 +55,8 @@ import { buildBotSummary } from './bot.js'
 import { locatePlace, locateFailureHint } from './location.js'
 import { checkUpdate } from './update.js'
 import { msg, setMessagesLang } from './texts.js'
+import { usageSnapshot, usageNotice, fetchStats24h, setContinueUsage, reminderThreshold } from './usage.js'
+import { BASIC_QUOTA } from './constants.js'
 
 const ORIGIN = 'http://127.0.0.1'
 
@@ -101,6 +103,11 @@ const FIELD_NORMALIZERS = {
   socks5ProxyUsername: (value) => (typeof value === 'string' ? value.trim() : undefined),
   socks5ProxyPassword: (value) => (typeof value === 'string' ? value : undefined),
   allowFakeIp: (value) => value !== false,
+  usageReminder: (value) => {
+    const parsed = Number(value)
+    if (!Number.isFinite(parsed)) return undefined
+    return Math.min(BASIC_QUOTA.freeLimit, Math.max(BASIC_QUOTA.minReminder, Math.floor(parsed)))
+  },
   publicKeyFingerprint: (value) => {
     const text = String(value ?? '').trim().toLowerCase()
     if (!text) return ''
@@ -725,7 +732,8 @@ export function routeHandler(settings, state, store) {
         const summary = await cachedRequest(state, key, settings.cacheMinutes, () =>
           buildSummary(state, settings, override),
         )
-        return sendJson(response, 200, summary)
+        const notice = usageNotice(state, settings)
+        return sendJson(response, 200, notice ? { ...summary, usageNotice: notice } : summary)
       }
       if (request.method === 'GET' && pathname === '/qweather/history') {
         const date = String(url.searchParams.get('date') ?? '')
@@ -760,6 +768,17 @@ export function routeHandler(settings, state, store) {
       }
       if (request.method === 'GET' && pathname === '/qweather/settings') {
         return sendJson(response, 200, await settingsDetail(state, settings, store))
+      }
+      if (request.method === 'GET' && pathname === '/qweather/usage') {
+        const snapshot = usageSnapshot(state, settings)
+        const stats = await fetchStats24h(state, settings)
+        return sendJson(response, 200, { ...snapshot, stats, reminderThreshold: reminderThreshold(settings) })
+      }
+      if (request.method === 'POST' && pathname === '/qweather/usage/continue') {
+        const body = await readJsonBody(request)
+        const decision = await gate('usage.continue', body)
+        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
+        return sendJson(response, 200, setContinueUsage(state, settings, body.continueUsage === true))
       }
       if (request.method === 'GET' && pathname === '/qweather/gate/pending') {
         return sendJson(response, 200, { ok: true, pending: listPending(state) })
@@ -838,6 +857,9 @@ export function routeHandler(settings, state, store) {
         ok: false,
         configured: missingSettings(settings).length === 0,
         error: safeErrorText(error),
+        ...(error?.code === 'QUOTA_PAUSED'
+          ? { quotaPaused: true, usage: usageSnapshot(state, settings) }
+          : {}),
       })
     }
   }
