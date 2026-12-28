@@ -3,7 +3,7 @@
  * 所有请求走控制台分配的项目专属 API Host，并附带 JWT。
  */
 import { QWeatherError } from './errors.js'
-import { TTL_MINUTES, USER_AGENT } from './constants.js'
+import { TTL_MINUTES, USER_AGENT, matchApiGroup, isApiGroupEnabled } from './constants.js'
 import { accessToken, forgetToken } from './auth.js'
 import { msg, codeMessage } from './texts.js'
 import { normalizeApiHost } from './url-guard.js'
@@ -21,6 +21,10 @@ function httpMessage(status) {
 }
 
 export async function callApi(state, settings, pathname, params = {}) {
+  const group = matchApiGroup(pathname)
+  if (group && !isApiGroupEnabled(settings, group.key)) {
+    throw new QWeatherError(msg('apiDisabled', { name: msg(`apiGroup.${group.key}`) }), 'API_DISABLED')
+  }
   const allowFakeIp = settings.allowFakeIp !== false
   const host = normalizeApiHost(settings.apiHost, { allowFakeIp })
   if (!host) throw new QWeatherError(msg('invalidApiHost'), 'INVALID_HOST')
@@ -139,6 +143,11 @@ export function ttlFor(settings, action) {
  * map 可选地把响应体整理成报告 / 摘要更趁手的小对象。
  */
 export function cachedApi(state, settings, key, action, pathname, params, map) {
+  // 中央准入门槛要在读缓存之前：关闭分组后，TTL 内的旧响应也不能再被任何调用路径命中。
+  const group = matchApiGroup(pathname)
+  if (group && !isApiGroupEnabled(settings, group.key)) {
+    return Promise.reject(new QWeatherError(msg('apiDisabled', { name: msg(`apiGroup.${group.key}`) }), 'API_DISABLED'))
+  }
   return cachedRequest(state, key, ttlFor(settings, action), async () => {
     const body = await callApi(state, settings, pathname, params)
     return map ? map(body) : body

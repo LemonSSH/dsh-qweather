@@ -3,7 +3,7 @@
  * 位置优先级：用户指定位置 > IPv6 公网 IP > GPS > IPv4 公网 IP；bot 可显式传地点。
  * 自动定位按 IPv6 公网 IP →（界面侧 GPS）→ IPv4 公网 IP 展开，见 location.js。
  */
-import { LOCATION_MISMATCH_KM, PRECIPITATION_LABEL } from './constants.js'
+import { API_GROUPS, LOCATION_MISMATCH_KM, PRECIPITATION_LABEL, isApiGroupEnabled } from './constants.js'
 import { missingSettings } from './settings.js'
 import { resolveLocation, placeFromCoordinates } from './location.js'
 import { fetchCurrent, fetchHourly, fetchDaily, fetchAir, fetchAlerts, pickAirIndex } from './fetch.js'
@@ -48,8 +48,8 @@ export async function buildSummary(state, settings, override = null, options = {
     optional(() => fetchHourly(state, settings, place, settings.hourlyHours)),
     // 多取一天作「今天」，展示的是明天起的 dailyDays 天。
     optional(() => fetchDaily(state, settings, place, Math.min(settings.dailyDays + 1, 10))),
-    optional(() => fetchAir(state, settings, place)),
-    optional(() => fetchAlerts(state, settings, place)),
+    isApiGroupEnabled(settings, 'apiAir') ? optional(() => fetchAir(state, settings, place)) : null,
+    isApiGroupEnabled(settings, 'apiWarning') ? optional(() => fetchAlerts(state, settings, place)) : null,
   ])
   if (!current && !hourly && !daily) {
     return { ok: false, configured: true, error: msg('noData') }
@@ -57,6 +57,8 @@ export async function buildSummary(state, settings, override = null, options = {
   const condition = current?.condition ?? {}
   const firstDay = Array.isArray(daily?.days) ? daily.days[0] : null
   const airIndex = pickAirIndex(air?.indexes)
+  // 天文扩展 API 关闭时，不下发任何日出日落 / 月升月落 / 月相字段。
+  const astroEnabled = isApiGroupEnabled(settings, 'apiAstronomy')
   const dayEntry = (day) => ({
     date: monthDay(day.forecastStartTime, place.tz),
     code: day.daytime?.condition?.code ?? '',
@@ -71,11 +73,15 @@ export async function buildSummary(state, settings, override = null, options = {
     humidity: Number(day.daytime?.humidity),
     wind: windName(day.daytime?.wind?.direction?.compass),
     windScale: day.daytime?.wind?.scale ?? null,
-    sunrise: hourMinute(day.astro?.sunrise, place.tz),
-    sunset: hourMinute(day.astro?.sunset, place.tz),
-    moonrise: hourMinute(day.astro?.moonrise, place.tz),
-    moonset: hourMinute(day.astro?.moonset, place.tz),
-    moonPhase: moonPhaseName(day.astro?.moonPhase),
+    ...(astroEnabled
+      ? {
+          sunrise: hourMinute(day.astro?.sunrise, place.tz),
+          sunset: hourMinute(day.astro?.sunset, place.tz),
+          moonrise: hourMinute(day.astro?.moonrise, place.tz),
+          moonset: hourMinute(day.astro?.moonset, place.tz),
+          moonPhase: moonPhaseName(day.astro?.moonPhase),
+        }
+      : {}),
     // 日间 7:00–19:00、夜间 19:00–次日 7:00 的详细预报，按设置按需下发。
     dayNight: settings.dayNightDetail
       ? {
@@ -125,6 +131,8 @@ export async function buildSummary(state, settings, override = null, options = {
     hourlyHours: settings.hourlyHours,
     dailyDays: settings.dailyDays,
     dayNightDetail: settings.dayNightDetail,
+    // 随摘要下发各 API 分组开关：客户端据此隐藏对应数据区块与功能项。
+    apiEnabled: Object.fromEntries(API_GROUPS.map((group) => [group.key, isApiGroupEnabled(settings, group.key)])),
     // 胶囊自定义：客户端据此决定显示哪些项、宽度与字号。
     chipIcon: settings.chipIcon,
     chipPlace: settings.chipPlace,
@@ -162,9 +170,13 @@ export async function buildSummary(state, settings, override = null, options = {
     today: firstDay
       ? {
           ...dayEntry(firstDay),
-          civilDawn: hourMinute(firstDay.astro?.civilDawn, place.tz),
-          civilDusk: hourMinute(firstDay.astro?.civilDusk, place.tz),
-          solarNoon: hourMinute(firstDay.astro?.solarNoon, place.tz),
+          ...(astroEnabled
+            ? {
+                civilDawn: hourMinute(firstDay.astro?.civilDawn, place.tz),
+                civilDusk: hourMinute(firstDay.astro?.civilDusk, place.tz),
+                solarNoon: hourMinute(firstDay.astro?.solarNoon, place.tz),
+              }
+            : {}),
         }
       : null,
     hourly: (Array.isArray(hourly?.hours) ? hourly.hours : []).map((hour) => ({
@@ -182,7 +194,7 @@ export async function buildSummary(state, settings, override = null, options = {
     })),
     // 展示的是「明天 / 后天 / 大后天」；今天的数据用于标题区与天文区块。
     daily: (Array.isArray(daily?.days) ? daily.days.slice(1, settings.dailyDays + 1) : []).map(dayEntry),
-    air: airIndex
+    air: isApiGroupEnabled(settings, 'apiAir') && airIndex
       ? {
           name: String(airIndex.name ?? 'AQI').replace(/\s*\([^)]*\)/g, '').trim() || 'AQI',
           standard: airIndex.code ?? '',
@@ -199,7 +211,7 @@ export async function buildSummary(state, settings, override = null, options = {
           sources: Array.isArray(air?.metadata?.attributions) ? air.metadata.attributions : [],
         }
       : null,
-    alerts: (alerts?.alerts ?? []).map((alert) => ({
+    alerts: (isApiGroupEnabled(settings, 'apiWarning') ? (alerts?.alerts ?? []) : []).map((alert) => ({
       headline: alert.headline ?? alert.eventType?.name ?? '天气预警',
       event: alert.eventType?.name ?? '',
       code: alert.eventType?.code ?? '',
@@ -211,6 +223,6 @@ export async function buildSummary(state, settings, override = null, options = {
       description: alert.description ?? '',
       instruction: alert.instruction ?? '',
     })),
-    alertSources: Array.isArray(alerts?.attributions) ? alerts.attributions : [],
+    alertSources: isApiGroupEnabled(settings, 'apiWarning') && Array.isArray(alerts?.attributions) ? alerts.attributions : [],
   }
 }

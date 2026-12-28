@@ -1,7 +1,7 @@
 /**
  * dsh-qweather Host 模块：qweather 工具定义。
  */
-import { ACTIONS, OUTPUT_SCHEMA } from './constants.js'
+import { OUTPUT_SCHEMA, enabledActions } from './constants.js'
 import { missingSettings } from './settings.js'
 import { buildBotSummary } from './bot.js'
 import { runReport } from './reports.js'
@@ -9,10 +9,13 @@ import { runReport } from './reports.js'
 const TOOL_DESCRIPTION = [
   '和风天气 (QWeather) 查询。',
   'action：summary 结构化天气汇总（JSON，含实况 / 今日 / 逐小时 / 多日 / 空气质量 / 预警，适合 bot 直接读取后总结）；',
-  'current 实时天气（附生效预警摘要）；hourly 逐小时天气；daily 每日天气（含日出日落与月相）；alerts 预警详情；',
+  'current 实时天气（附生效预警摘要）；hourly 逐小时天气；daily 每日天气（天文扩展开启时含日出日落与月相）；alerts 预警详情；',
   'air 空气质量（scope=now 实时 / hourly 未来 24 小时 / daily 未来 3 天）；indices 生活指数；minutely 未来两小时分钟级降水；',
   'astro 日出日落与月相；solar 太阳高度角与方位角；lookup 地理检索（kind=city 城市 / top 热门城市 / poi 景点与潮汐站 / nearby 周边搜）；',
-  'history 时光机（最近 10 天、不含今天的历史天气）。',
+  'history 时光机（最近 10 天、不含今天的历史天气）；',
+  'cyclone 热带气旋（台风，mode=list 列表 / track 实况与路径 / forecast 预报路径）；',
+  'tide 潮汐（潮汐观测站 LocationID，如 P66981）；radiation 太阳辐射预报（逐 15~60 分钟辐照度）。',
+  '可用 action 随「设置 → 功能」中开启的 API 动态变化，未开启的付费 API 不会提供对应 action。',
   'summary 返回 JSON（同时放在 data 字段）；其余 action 返回整理好的文字报告，可直接引用其中的数值和时间。',
 ].join('\n')
 
@@ -25,7 +28,7 @@ export function toolDefinition(state, settings) {
       properties: {
         action: {
           type: 'string',
-          enum: ACTIONS,
+          enum: enabledActions(settings),
           description: '要查询的数据种类。',
         },
         location: {
@@ -58,7 +61,7 @@ export function toolDefinition(state, settings) {
         },
         hours: {
           type: 'integer',
-          description: 'hourly 专用：预报小时数，1–48，默认 24。',
+          description: 'hourly 专用：预报小时数，1–48，默认 24；radiation 专用：1–72，默认 24。',
         },
         days: {
           type: 'integer',
@@ -67,7 +70,46 @@ export function toolDefinition(state, settings) {
         date: {
           type: 'string',
           description:
-            'astro / solar 专用：日期 yyyyMMdd，最长未来 60 天，默认当天。history 专用：历史日期 yyyyMMdd，只能是最近 10 天且不含今天，默认昨天。',
+            'astro / solar 专用：日期 yyyyMMdd，最长未来 60 天，默认当天。history 专用：历史日期 yyyyMMdd，只能是最近 10 天且不含今天，默认昨天。tide 专用：今天起未来 10 天，默认今天。',
+        },
+        mode: {
+          type: 'string',
+          enum: ['list', 'track', 'forecast'],
+          description: 'cyclone 专用：list 台风列表（默认）、track 实况与路径、forecast 预报路径。',
+        },
+        stormid: {
+          type: 'string',
+          description: 'cyclone mode=track/forecast 专用：台风编号（如 NP2018），可先用 mode=list 查询。',
+        },
+        basin: {
+          type: 'string',
+          enum: ['NP'],
+          description: 'cyclone mode=list 专用：海域，目前仅支持 NP（西北太平洋）。',
+        },
+        year: {
+          type: 'integer',
+          description: 'cyclone mode=list 专用：年份，仅限今年或去年，默认今年。',
+        },
+        interval: {
+          type: 'integer',
+          enum: [15, 30, 60],
+          description: 'radiation 专用：预报数据时间间隔（分钟），默认 60。',
+        },
+        extra: {
+          type: 'string',
+          description: 'radiation 专用：额外数据 weather（基本天气）或 poa（阵列平面辐照度，需配合 tilt/azimuth），逗号分隔。',
+        },
+        tilt: {
+          type: 'integer',
+          description: 'radiation extra=poa 专用：光伏系统倾斜角 0–90，默认 30。',
+        },
+        azimuth: {
+          type: 'integer',
+          description: 'radiation extra=poa 专用：光伏系统方位角 0–359（0=北），默认 180。',
+        },
+        localTime: {
+          type: 'boolean',
+          description: 'radiation 专用：是否返回查询地点的本地时间，默认 false（UTC）。',
         },
         time: {
           type: 'string',
@@ -96,8 +138,9 @@ export function toolDefinition(state, settings) {
     async execute(args) {
       const input = args && typeof args === 'object' ? args : {}
       const action = String(input.action ?? 'current')
-      if (!ACTIONS.includes(action)) {
-        throw new Error(`未知 action「${action}」。可用：${ACTIONS.join('、')}`)
+      const actions = enabledActions(settings)
+      if (!actions.includes(action)) {
+        throw new Error(`未知 action「${action}」或对应 API 未在「设置 → 功能」中开启。可用：${actions.join('、')}`)
       }
       const missing = missingSettings(settings)
       if (missing.length) {

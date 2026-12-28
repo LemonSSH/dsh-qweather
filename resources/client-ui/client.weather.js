@@ -2,7 +2,7 @@
  * dsh-qweather Web UI 模块：天气小窗（shell.overlay）。
  * 尽量展示接口能取到的全部数据：实况指标、今日天文、逐小时、多日预报、
  * 空气质量与全部污染物、紫外线分级、预警全文；预警区末尾是预警接口归因原文，
- * 右下角是通用归因；标题行紧跟定位图钉的是刷新按钮（请求期间图标旋转）。
+ * 右下角是通用归因；标题行紧跟定位图钉的是刷新按钮（请求期间图标旋转）与历史天气按钮。
  */
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
@@ -12,10 +12,10 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     return function createWeather(runtime, format, icons, browser, meta, transfer) {
-      const { T, patch, refresh, detectLocation, setWeatherOpen, setSettingsOpen, callJson, locateLabel } = runtime
+      const { T, patch, refresh, detectLocation, setWeatherOpen, setSettingsOpen, setHistoryOpen, callJson, locateLabel } = runtime
       const { importSettings: importSettingsFile } = transfer
       const { FloatingWindow, useWindowChrome } = browser
-      const { WeatherGlyph, PinIcon, RefreshIcon, alertStyle } = icons
+      const { WeatherGlyph, PinIcon, RefreshIcon, HistoryIcon, alertStyle } = icons
       const {
         degree,
         toDisplayTemp,
@@ -133,6 +133,9 @@ window.__ModuleLoader__.load({
 
         const data = state.data
         const ready = data?.ok === true
+        // 随摘要下发的 API 分组开关：关闭的扩展 API 对应区块整块隐藏，不显示旧数据。
+        const api = data?.apiEnabled ?? {}
+        const can = (key) => api[key] !== false
         const current = data?.current ?? null
         const today = data?.today ?? null
         const air = data?.air ?? null
@@ -229,6 +232,21 @@ window.__ModuleLoader__.load({
                       },
                       h(RefreshIcon, { size: 14 }),
                     ),
+                // 历史天气按钮：紧跟刷新图标后方，单开历史天气小窗（apiHistory 关闭时不出现）。
+                !firstRun && can('apiHistory')
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'qw-head-btn',
+                        'data-no-drag': 'true',
+                        onClick: () => setHistoryOpen(true),
+                        'aria-label': T.history,
+                        title: T.history,
+                      },
+                      h(HistoryIcon, { size: 14 }),
+                    )
+                  : null,
               ),
               firstRun
                 ? null
@@ -456,8 +474,11 @@ window.__ModuleLoader__.load({
                       {
                         className: 'qw-day',
                         key: `${day.date}-${index}`,
-                        // 次要信息（日出日落 / 月升月落 / 月相）收进悬停提示，行内只留高频项。
-                        title: `${day.date} · ${T.sunrise} ${day.sunrise ?? '–'} · ${T.sunset} ${day.sunset ?? '–'} · ${T.moonrise} ${day.moonrise ?? '–'} · ${T.moonset} ${day.moonset ?? '–'} · ${T.moon} ${day.moonPhase ?? '–'}`,
+                        // 次要信息（日出日落 / 月升月落 / 月相）收进悬停提示，行内只留高频项；
+                        // 天文扩展 API 关闭时不显示这些字段。
+                        title: can('apiAstronomy')
+                          ? `${day.date} · ${T.sunrise} ${day.sunrise ?? '–'} · ${T.sunset} ${day.sunset ?? '–'} · ${T.moonrise} ${day.moonrise ?? '–'} · ${T.moonset} ${day.moonset ?? '–'} · ${T.moon} ${day.moonPhase ?? '–'}`
+                          : day.date,
                       },
                       h(
                         'div',
@@ -503,7 +524,7 @@ window.__ModuleLoader__.load({
               )
             : null,
 
-          ready && air
+          ready && air && can('apiAir')
             ? section(
                 T.air,
                 h(
@@ -559,7 +580,7 @@ window.__ModuleLoader__.load({
               )
             : null,
 
-          ready && today
+          ready && today && can('apiAstronomy')
             ? section(
                 T.sunMoon,
                 // 太阳一行：日出 → 正午 → 日落
@@ -581,7 +602,7 @@ window.__ModuleLoader__.load({
               )
             : null,
 
-          ready
+          ready && can('apiWarning')
             ? h(
                 'div',
                 null,

@@ -35,14 +35,15 @@ window.__ModuleLoader__.load({
         const minutes = Math.max(Number(data?.refreshMinutes) || 15, 1)
 
         // 胶囊自定义配置：跟随摘要载荷热更新，缺省值与 Host 默认保持一致。
+        const api = data?.apiEnabled ?? {}
         const cfg = {
           icon: data?.chipIcon !== false,
           place: data?.chipPlace !== false,
           temp: data?.chipTemp !== false,
           tempMode: data?.chipTempMode === 'now' ? 'now' : 'today',
           humidity: data?.chipHumidity !== false,
-          aqi: data?.chipAqi !== false,
-          alert: data?.chipAlert !== false,
+          aqi: api.apiAir !== false && data?.chipAqi !== false,
+          alert: api.apiWarning !== false && data?.chipAlert !== false,
           maxWidth: Number(data?.chipMaxWidth) || 0,
           fontSize: Number(data?.chipFontSize) || 12,
         }

@@ -97,6 +97,36 @@ window.__ModuleLoader__.load({
         )
       }
 
+      /** 历史天气（lucide history：逆时针回旋箭头 + 时钟指针）。 */
+      function HistoryIcon(props) {
+        return iconSvg(props?.size ?? 14, { className: 'qw-history-icon' },
+          h('path', {
+            d: 'M3 12a9 9 0 1 0 2.64-6.36L3 8',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.9,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+          }),
+          h('path', {
+            d: 'M3 3v5h5',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.9,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+          }),
+          h('path', {
+            d: 'M12 7v5l3 2',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.9,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+          }),
+        )
+      }
+
       function AlertTriangle(props) {
         const style = props.style
         return h(
@@ -296,6 +326,7 @@ window.__ModuleLoader__.load({
         PinIcon,
         GitHubIcon,
         RefreshIcon,
+        HistoryIcon,
         AlertTriangle,
         WeatherGlyph,
         normalizeIconStyle,

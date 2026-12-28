@@ -26,6 +26,7 @@ window.__ModuleLoader__.load({
       pending: true,
       weatherOpen: false,
       settingsOpen: false,
+      historyOpen: false,
       tab: 'display',
       detected: { status: 'idle', source: '', ipFamily: '', place: null },
       windowRect: null,
@@ -55,18 +56,24 @@ window.__ModuleLoader__.load({
 
     function setWeatherOpen(value) {
       if (store.weatherOpen === value) return
-      patch({ weatherOpen: value, settingsOpen: value ? false : store.settingsOpen })
+      patch({ weatherOpen: value, settingsOpen: value ? false : store.settingsOpen, historyOpen: value ? false : store.historyOpen })
       if (value) reloadUiText()
     }
 
     function setSettingsOpen(value) {
       if (store.settingsOpen === value) return
-      patch({ settingsOpen: value, weatherOpen: value ? false : store.weatherOpen })
+      patch({ settingsOpen: value, weatherOpen: value ? false : store.weatherOpen, historyOpen: value ? false : store.historyOpen })
       if (value) {
         // 凭据缺失时直接落到「凭据」页，否则留在「显示」。
         if (store.data?.configured === false) patch({ tab: 'credentials' })
         reloadUiText()
       }
+    }
+
+    function setHistoryOpen(value) {
+      if (store.historyOpen === value) return
+      patch({ historyOpen: value, weatherOpen: value ? false : store.weatherOpen, settingsOpen: value ? false : store.settingsOpen })
+      if (value) reloadUiText()
     }
 
     function setUiToken(value) {
@@ -433,6 +440,7 @@ window.__ModuleLoader__.load({
       },
       setWeatherOpen,
       setSettingsOpen,
+      setHistoryOpen,
       setUiText,
       reloadUiText,
       loadUiText,

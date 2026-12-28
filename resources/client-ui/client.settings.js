@@ -1,6 +1,6 @@
 /**
  * dsh-qweather Web UI 模块：设置窗（shell.overlay，独立于天气小窗）。
- * 七个选项卡：显示 / 胶囊 / 位置 / 网络 / 凭据 / 维护 / 关于。保存写回 Host 的独立设置文件，
+ * 八个选项卡：显示 / 胶囊 / 位置 / 网络 / API 调用 / 凭据 / 维护 / 关于。保存写回 Host 的独立设置文件，
  * 界面从不接触密钥文本；密钥文件与指纹的状态由 Host 实时复核，本机凭据被清理时在此确认后重置。
  * 非界面通道的配置写入会挂在「待确认」列表里，须在这里人工点允许才生效。
  * 「胶囊」页可逐项开关胶囊上的图标 / 地区 / 温度 / 湿度 / AQI / 预警，并调整最大宽度与字号。
@@ -54,7 +54,37 @@ window.__ModuleLoader__.load({
         httpProxyClearPassword: false,
         socks5ProxyClearPassword: false,
         allowFakeIp: true,
+        apiGeo: true,
+        apiWeather: true,
+        apiWarning: true,
+        apiAir: true,
+        apiIndices: true,
+        apiMinutely: true,
+        apiHistory: true,
+        apiAstronomy: true,
+        apiCyclone: false,
+        apiOcean: false,
+        apiSolarRadiation: false,
       }
+
+      /** 「功能」页免费 API 分组，与 Host 的 API_GROUPS 一一对应（基础功能 + 免费扩展）。 */
+      const API_GROUP_ROWS = [
+        { key: 'apiGeo', label: 'apiGroupApiGeo', required: true },
+        { key: 'apiWeather', label: 'apiGroupApiWeather', required: true },
+        { key: 'apiWarning', label: 'apiGroupApiWarning' },
+        { key: 'apiAir', label: 'apiGroupApiAir' },
+        { key: 'apiIndices', label: 'apiGroupApiIndices' },
+        { key: 'apiMinutely', label: 'apiGroupApiMinutely' },
+        { key: 'apiHistory', label: 'apiGroupApiHistory' },
+        { key: 'apiAstronomy', label: 'apiGroupApiAstronomy' },
+      ]
+
+      /** 「功能」页付费 API 单独列出，默认关闭。 */
+      const API_PAID_ROWS = [
+        { key: 'apiCyclone', label: 'apiGroupApiCyclone', paid: true },
+        { key: 'apiOcean', label: 'apiGroupApiOcean', paid: true },
+        { key: 'apiSolarRadiation', label: 'apiGroupApiSolarRadiation', paid: true },
+      ]
 
       /** POST 到同源路由并读回 JSON；始终带 JSON 头以满足 Host 的 CSRF 校验。 */
       const postJson = (path, payload) =>
@@ -88,6 +118,16 @@ window.__ModuleLoader__.load({
         const state = runtime.useStore()
         const windowUi = useWindowChrome()
         const [fields, setFields] = React.useState(null)
+        // 用户每次就地修改表单都会推进 epoch；异步 loadDetail 回来时若 epoch 变了就保留用户编辑，
+        // 避免打开设置时仍在途的详情请求把刚点下的 API 开关覆盖回原值。
+        const fieldsEpoch = React.useRef(0)
+        const setFieldsRaw = React.useCallback((updater) => {
+          setFields(updater)
+        }, [])
+        const setUserFields = React.useCallback((updater) => {
+          fieldsEpoch.current += 1
+          setFields(updater)
+        }, [])
         const [choices, setChoices] = React.useState(REFRESH_FALLBACK)
         const [hourlyChoices, setHourlyChoices] = React.useState([8, 12, 24])
         const [dailyChoices, setDailyChoices] = React.useState([3, 7])
@@ -105,6 +145,8 @@ window.__ModuleLoader__.load({
         const [keyBusy, setKeyBusy] = React.useState(false)
         // 原生 confirm 被 webview 拦掉时，就地渲染同一套确认流程：{ message, yes, no }
         const [keyConfirm, setKeyConfirm] = React.useState(null)
+        // 启用付费 API 的就地二次确认：{ label, yes, no }，付费名称在确认文案中加红加粗。
+        const [paidConfirm, setPaidConfirm] = React.useState(null)
         // 待确认的外部写入请求（Agent / 脚本通道发起的），来自 /qweather/gate/pending。
         const [gateItems, setGateItems] = React.useState([])
         // 本机凭据重置按钮的二次确认状态。
@@ -113,18 +155,23 @@ window.__ModuleLoader__.load({
         const publicInput = React.useRef(null)
         const importInput = React.useRef(null)
         const open = state.settingsOpen
+        const openRef = React.useRef(open)
+        openRef.current = open
         const updateState = state.update ?? { busy: false, result: null, error: '', checkedAt: 0 }
 
         const loadDetail = React.useCallback(async () => {
+          const epoch = fieldsEpoch.current
           try {
             const payload = await callJson('/qweather/settings')
-            setFields({
-              ...(payload.fields ?? {}),
-              httpProxyPassword: '',
-              socks5ProxyPassword: '',
-              httpProxyClearPassword: false,
-              socks5ProxyClearPassword: false,
-            })
+            if (openRef.current && fieldsEpoch.current === epoch) {
+              setFieldsRaw({
+                ...(payload.fields ?? {}),
+                httpProxyPassword: '',
+                socks5ProxyPassword: '',
+                httpProxyClearPassword: false,
+                socks5ProxyClearPassword: false,
+              })
+            }
             // 界面通道凭据：之后的写请求带上它，人工点击不再触发额外门槛。
             setUiToken(payload.uiToken)
             setDetail(payload)
@@ -136,9 +183,9 @@ window.__ModuleLoader__.load({
             if (Array.isArray(payload.chipTempModeChoices) && payload.chipTempModeChoices.length) setChipTempModeChoices(payload.chipTempModeChoices)
             if (Array.isArray(payload.ipProviderChoices) && payload.ipProviderChoices.length) setIpProviderChoices(payload.ipProviderChoices)
           } catch {
-            setFields({ ...EMPTY_FIELDS })
+            if (openRef.current && fieldsEpoch.current === epoch) setFieldsRaw({ ...EMPTY_FIELDS })
           }
-        }, [])
+        }, [setFieldsRaw])
 
         /** 外部写入的待确认列表：设置窗打开期间每 3 秒轮询一次。 */
         const pollGate = React.useCallback(async () => {
@@ -166,10 +213,15 @@ window.__ModuleLoader__.load({
             setTransferState({ busy: false, action: '', status: '' })
             setKeyBusy(false)
             setKeyConfirm(null)
+            setPaidConfirm(null)
             setKeyResetState({ busy: false, label: '', armed: false })
             patch({ update: { busy: false, result: null, error: '', checkedAt: 0 } })
             loadDetail()
             void pollGate()
+          } else {
+            // 关闭时清掉上一轮的字段快照：下次打开先显示「正在加载设置…」，
+            // 不会拿旧值渲染开关，也不给在途详情请求留下覆盖新点击的机会。
+            setFieldsRaw(null)
           }
         }, [open, loadDetail, pollGate])
 
@@ -184,7 +236,7 @@ window.__ModuleLoader__.load({
 
         const set = (name) => (event) => {
           const value = event.target.value
-          setFields((current) => {
+          setUserFields((current) => {
             const next = { ...(current ?? {}), [name]: value }
             if (name === 'httpProxyPassword' && value) delete next.httpProxyClearPassword
             if (name === 'socks5ProxyPassword' && value) delete next.socks5ProxyClearPassword
@@ -519,7 +571,59 @@ window.__ModuleLoader__.load({
                 'aria-checked': isOn(fields),
                 'aria-label': label,
                 'data-on': isOn(fields) ? 'true' : 'false',
-                onClick: () => setFields((current) => ({ ...(current ?? {}), [name]: !isOn(current) })),
+                onClick: () => setUserFields((current) => ({ ...(current ?? {}), [name]: !isOn(current) })),
+              },
+              h('i'),
+            ),
+          )
+        }
+
+        /** 付费 API 开关：开启时先就地二次确认，关闭直接生效。 */
+        const paidToggleField = (group) => {
+          const name = group.key
+          const label = T[group.label]
+          const on = fields?.[name] === true
+          return h(
+            'div',
+            { className: 'qw-row-between', key: name },
+              h(
+                'div',
+                { style: { display: 'flex', flexDirection: 'column', gap: '1px' } },
+                h('span', { style: { fontSize: '12px' } }, label),
+                h(
+                  'span',
+                  { className: 'qw-note' },
+                  T.apiGroupPaidHintPrefix,
+                  h('span', { className: 'qw-paid' }, T.apiGroupPaidInline),
+                  T.apiGroupPaidHintTail,
+                ),
+              ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'qw-switch',
+                role: 'switch',
+                'aria-checked': on,
+                'aria-label': label,
+                'data-on': on ? 'true' : 'false',
+                onClick: () => {
+                  if (on) {
+                    setUserFields((current) => ({ ...(current ?? {}), [name]: false }))
+                    return
+                  }
+                  setPaidConfirm({
+                    label,
+                    yes: () => {
+                      setPaidConfirm(null)
+                      setUserFields((current) => ({ ...(current ?? {}), [name]: true }))
+                    },
+                    no: () => {
+                      setPaidConfirm(null)
+                      setStatus(T.paidApiCancelled)
+                    },
+                  })
+                },
               },
               h('i'),
             ),
@@ -568,7 +672,7 @@ window.__ModuleLoader__.load({
                       {
                         type: 'button',
                         className: 'qw-link',
-                        onClick: () => setFields((current) => ({ ...(current ?? {}), [passKey]: '', [clearKey]: true })),
+                        onClick: () => setUserFields((current) => ({ ...(current ?? {}), [passKey]: '', [clearKey]: true })),
                       },
                       T.proxyPasswordClear,
                     )
@@ -694,6 +798,7 @@ window.__ModuleLoader__.load({
               tab('chip', T.tabChip),
               tab('location', T.tabLocation),
               tab('network', T.tabNetwork),
+              tab('api', T.tabApi),
               tab('credentials', T.tabCredentials),
               tab('maintenance', T.tabMaintenance),
               tab('about', T.tabAbout),
@@ -701,7 +806,7 @@ window.__ModuleLoader__.load({
             h(
               'div',
               { className: 'qw-tab-panel' },
-              !fields ? h('div', { className: 'qw-note' }, T.loading) : null,
+              !fields ? h('div', { className: 'qw-note' }, T.loadingSettings) : null,
 
               // 外部通道（脚本 / Agent）发起的配置写入：必须在界面里逐条人工点确认。
               gateItems.length
@@ -864,6 +969,13 @@ window.__ModuleLoader__.load({
                       dailyChoices.map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
                       3,
                     ),
+                    selectField(
+                      'historyDays',
+                      T.historyDays,
+                      T.historyDaysHint,
+                      [3, 7, 10].map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
+                      7,
+                    ),
                     toggleField('dayNightDetail', T.dayNightDetail, T.dayNightDetailHint, false),
                     selectField(
                       'refreshMinutes',
@@ -891,8 +1003,8 @@ window.__ModuleLoader__.load({
                       'today',
                     ),
                     toggleField('chipHumidity', T.chipHumidity, T.chipHumidityHint),
-                    toggleField('chipAqi', T.chipAqi, T.chipAqiHint),
-                    toggleField('chipAlert', T.chipAlert, T.chipAlertHint),
+                    fields.apiAir !== false ? toggleField('chipAqi', T.chipAqi, T.chipAqiHint) : null,
+                    fields.apiWarning !== false ? toggleField('chipAlert', T.chipAlert, T.chipAlertHint) : null,
                     selectField(
                       'chipMaxWidth',
                       T.chipMaxWidth,
@@ -935,7 +1047,7 @@ window.__ModuleLoader__.load({
                           'data-on': fields.autoLocate !== false ? 'true' : 'false',
                           onClick: () => {
                             const next = fields.autoLocate === false
-                            setFields((current) => ({ ...(current ?? {}), autoLocate: next }))
+                            setUserFields((current) => ({ ...(current ?? {}), autoLocate: next }))
                             if (next) detectLocation()
                           },
                         },
@@ -980,6 +1092,52 @@ window.__ModuleLoader__.load({
                         T.relocate,
                       ),
                     ),
+                  )
+                : null,
+
+              fields && state.tab === 'api'
+                ? h(
+                    'div',
+                    { className: 'qw-form' },
+                    h('div', { className: 'qw-note' }, T.apiGroupsHint),
+                    API_GROUP_ROWS.map((group) =>
+                      group.required
+                        ? h(
+                            'div',
+                            { className: 'qw-row-between', key: group.key },
+                            h(
+                              'div',
+                              { style: { display: 'flex', flexDirection: 'column', gap: '1px' } },
+                              h('span', { style: { fontSize: '12px' } }, T[group.label]),
+                              h('span', { className: 'qw-note' }, T.apiGroupBaseHint),
+                            ),
+                            h('span', { className: 'qw-note' }, T.apiGroupForced),
+                          )
+                        : toggleField(group.key, T[group.label], T.apiGroupOptionalHint, true),
+                    ),
+                    h('div', { className: 'qw-note qw-paid', style: { marginTop: '10px' } }, T.apiGroupPaidSection),
+                    API_PAID_ROWS.map((group) => paidToggleField(group)),
+                    paidConfirm
+                      ? h(
+                          'div',
+                          { className: 'qw-paid-confirm', key: 'paid-confirm', role: 'alertdialog' },
+                          h(
+                            'div',
+                            null,
+                            T.paidApiEnableConfirm,
+                            h('span', { className: 'qw-paid' }, T.apiGroupPaidInline),
+                            T.paidApiEnableConfirmOpen,
+                            paidConfirm.label,
+                            T.paidApiEnableConfirmTail,
+                          ),
+                          h(
+                            'div',
+                            { className: 'qw-row-between', style: { marginTop: '6px' } },
+                            h('button', { type: 'button', className: 'qw-button qw-danger', onClick: paidConfirm.yes }, T.confirm),
+                            h('button', { type: 'button', className: 'qw-button', onClick: paidConfirm.no }, T.cancel),
+                          ),
+                        )
+                      : null,
                   )
                 : null,
 

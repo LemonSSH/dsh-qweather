@@ -21,6 +21,12 @@ export const API = {
   sun: '/v7/astronomy/sun',
   moon: '/v7/astronomy/moon',
   solar: '/v7/astronomy/solar-elevation-angle',
+  stormList: '/v7/tropical/storm-list',
+  stormTrack: '/v7/tropical/storm-track',
+  stormForecast: '/v7/tropical/storm-forecast',
+  tide: '/v7/ocean/tide',
+  // 太阳辐射预报：实际路径为 /solarradiation/v1/forecast/{lat}/{lon}，调用方拼上坐标。
+  radiation: '/solarradiation/v1/forecast',
 }
 
 export const ACTIONS = [
@@ -35,6 +41,9 @@ export const ACTIONS = [
   'solar',
   'lookup',
   'history',
+  'cyclone',
+  'tide',
+  'radiation',
   'summary',
 ]
 
@@ -56,6 +65,11 @@ export const TTL_MINUTES = {
   poi: 1440,
   poiRange: 1440,
   history: 1440,
+  stormList: 360,
+  stormTrack: 10,
+  stormForecast: 30,
+  tide: 360,
+  radiation: 30,
 }
 
 export const DEFAULTS = {
@@ -66,6 +80,7 @@ export const DEFAULTS = {
   refreshMinutes: 15,
   hourlyHours: 24,
   dailyDays: 3,
+  historyDays: 7,
   autoLocate: true,
   // IP 定位服务：auto 依次尝试全部内置服务；也可在设置 → 位置手动指定。
   ipProvider: 'auto',
@@ -94,13 +109,68 @@ export const DEFAULTS = {
   socks5ProxyPassword: '',
   // 网络安全：允许代理 TUN 常用的 fake-ip 虚拟地址段，默认允许。
   allowFakeIp: true,
+  // 「设置 → 功能」：基础 API 强制启用，扩展 API 默认开启，付费 API 默认关闭。
+  apiGeo: true,
+  apiWeather: true,
+  apiWarning: true,
+  apiAir: true,
+  apiIndices: true,
+  apiMinutely: true,
+  apiHistory: true,
+  apiAstronomy: true,
+  apiCyclone: false,
+  apiOcean: false,
+  apiSolarRadiation: false,
 }
 
 /** 所有对外 HTTP（天气、GeoIP、更新检查）共用的标识。 */
 export const USER_AGENT = 'dsh-qweather/1.0'
 
 /** 与 package.json、client.meta.js、client-ui.js 的 CHUNKS_REV 保持一致。 */
-export const PLUGIN_VERSION = '0.1.5.261228'
+export const PLUGIN_VERSION = '0.1.10.261228'
+
+/**
+ * 「设置 → 功能」的 API 调用分组（按开发文档的 API 分支划分）：
+ * - 基础功能含「天气预报」分支（实时 / 每日 / 小时）与 GeoAPI 分支（城市 / 热门城市 / POI 检索）；
+ *   required 分组强制启用，不接受界面或配置文件关闭；
+ * - 其余均为扩展功能，可独立开关；paid 付费 API 默认关闭，须显式开启。
+ * - prefixes 是 callApi 的中央准入门槛，任何调用路径都绕不过去；
+ * - actions 决定 qweather 工具向模型暴露哪些 action。
+ */
+export const API_GROUPS = [
+  { key: 'apiGeo', required: true, paid: false, prefixes: ['/geo/v2/'], actions: ['lookup'] },
+  { key: 'apiWeather', required: true, paid: false, prefixes: ['/weather/v1/'], actions: ['current', 'hourly', 'daily', 'summary'] },
+  { key: 'apiWarning', required: false, paid: false, prefixes: ['/weatheralert/v1/'], actions: ['alerts'] },
+  { key: 'apiAir', required: false, paid: false, prefixes: ['/airquality/v1/'], actions: ['air'] },
+  { key: 'apiIndices', required: false, paid: false, prefixes: ['/v7/indices/'], actions: ['indices'] },
+  { key: 'apiMinutely', required: false, paid: false, prefixes: ['/v7/minutely/'], actions: ['minutely'] },
+  { key: 'apiHistory', required: false, paid: false, prefixes: ['/v7/historical/'], actions: ['history'] },
+  { key: 'apiAstronomy', required: false, paid: false, prefixes: ['/v7/astronomy/'], actions: ['astro', 'solar'] },
+  { key: 'apiCyclone', required: false, paid: true, prefixes: ['/v7/tropical/'], actions: ['cyclone'] },
+  { key: 'apiOcean', required: false, paid: true, prefixes: ['/v7/ocean/'], actions: ['tide'] },
+  { key: 'apiSolarRadiation', required: false, paid: true, prefixes: ['/solarradiation/'], actions: ['radiation'] },
+]
+
+/** 按请求路径找出所属的 API 分组；未登记的调用路径一律拒绝。 */
+export function matchApiGroup(pathname) {
+  const path = String(pathname ?? '')
+  return API_GROUPS.find((group) => group.prefixes.some((prefix) => path.startsWith(prefix))) ?? null
+}
+
+/** 当前生效的 API 分组开关：required 分组恒为 true。 */
+export function isApiGroupEnabled(settings, key) {
+  const group = API_GROUPS.find((item) => item.key === key)
+  if (!group) return false
+  return group.required ? true : settings?.[key] === true
+}
+
+/** 当前允许模型使用的 action 列表（顺序同 ACTIONS）。 */
+export function enabledActions(settings) {
+  return ACTIONS.filter((action) => {
+    if (action === 'summary') return true
+    return API_GROUPS.some((group) => isApiGroupEnabled(settings, group.key) && group.actions.includes(action))
+  })
+}
 
 /**
  * 在线升级检查入口：仓库的 DSH 插件索引 market/index.json，读取 versions[].version。
@@ -158,6 +228,7 @@ export const REFRESH_CHOICES = [10, 15, 20, 30, 60]
 /** 界面可以选择的逐小时条数与每日天数。 */
 export const HOURLY_CHOICES = [8, 12, 24]
 export const DAILY_CHOICES = [3, 7]
+export const HISTORY_DAY_CHOICES = [3, 7, 10]
 
 /** 胶囊自定义：可选最大宽度（px，0=不限）与字号（px）。 */
 export const CHIP_MAX_WIDTH_CHOICES = [0, 120, 180, 240, 320, 480]
