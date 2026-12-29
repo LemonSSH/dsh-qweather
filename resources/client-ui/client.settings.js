@@ -1,6 +1,9 @@
 /**
  * dsh-qweather Web UI 模块：设置窗（shell.overlay，独立于天气小窗）。
- * 九个选项卡：显示 / 胶囊 / 位置 / 网络 / API 调用 / 用量 / 凭据 / 维护 / 关于。保存写回 Host 的独立设置文件，
+ * 九个选项卡按「高频呈现（显示 / 胶囊 / 位置）→ 接入与接口（凭据 / 功能 / 用量）→ 连接与系统（网络 / 维护 / 关于）」排列：
+ * 显示 / 胶囊 / 位置 / 凭据 / 功能 / 用量 / 网络 / 维护 / 关于。
+ * 自动刷新间隔是天气小窗的自动数据刷新间隔，保留在「显示」页；历史天数并入「功能」页（紧邻历史天气开关）。
+ * 保存写回 Host 的独立设置文件，
  * 界面从不接触密钥文本；密钥文件与指纹的状态由 Host 实时复核，本机凭据被清理时在此确认后重置。
  * 非界面通道的配置写入会挂在「待确认」列表里，须在这里人工点允许才生效。
  * 「胶囊」页可逐项开关胶囊上的图标 / 地区 / 温度 / 湿度 / AQI / 预警，并调整最大宽度与字号。
@@ -799,10 +802,10 @@ window.__ModuleLoader__.load({
               tab('display', T.tabDisplay),
               tab('chip', T.tabChip),
               tab('location', T.tabLocation),
-              tab('network', T.tabNetwork),
+              tab('credentials', T.tabCredentials),
               tab('api', T.tabApi),
               tab('usage', T.tabUsage),
-              tab('credentials', T.tabCredentials),
+              tab('network', T.tabNetwork),
               tab('maintenance', T.tabMaintenance),
               tab('about', T.tabAbout),
             ),
@@ -840,6 +843,178 @@ window.__ModuleLoader__.load({
                       keyResetState.busy,
                       keyResetState.label || T.storeKeyResetAction,
                       'qw-button qw-danger',
+                    ),
+                  )
+                : null,
+
+              fields && state.tab === 'display'
+                ? h(
+                    'div',
+                    { className: 'qw-form' },
+                    selectField(
+                      'lang',
+                      T.langLabel,
+                      T.langHint,
+                      [
+                        { value: 'auto', label: T.langAuto },
+                        { value: 'zh', label: T.langZh ?? '简体中文' },
+                        { value: 'zh-tw', label: T.langTw ?? '繁體中文' },
+                        { value: 'en', label: T.langEn ?? 'English' },
+                      ],
+                      'auto',
+                    ),
+                    selectField(
+                      'tempUnit',
+                      T.tempUnit,
+                      T.tempUnitHint,
+                      [
+                        { value: 'c', label: T.unitC },
+                        { value: 'f', label: T.unitF },
+                      ],
+                      'c',
+                    ),
+                    selectField(
+                      'iconStyle',
+                      T.iconStyle,
+                      T.iconStyleHint,
+                      [
+                        { value: 'line', label: T.iconStyleLine ?? 'Line' },
+                        { value: 'filled', label: T.iconStyleFilled ?? 'Filled' },
+                        { value: 'duotone', label: T.iconStyleDuotone ?? 'Duotone' },
+                        { value: 'mono', label: T.iconStyleMono ?? 'Mono' },
+                      ],
+                      'line',
+                    ),
+                    selectField(
+                      'hourlyHours',
+                      T.hourlyCount,
+                      T.hourlyCountHint,
+                      hourlyChoices.map((hours) => ({ value: hours, label: `${hours} ${T.hoursUnit}` })),
+                      24,
+                    ),
+                    selectField(
+                      'dailyDays',
+                      T.dailyCount,
+                      T.dailyCountHint,
+                      dailyChoices.map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
+                      3,
+                    ),
+                    toggleField('dayNightDetail', T.dayNightDetail, T.dayNightDetailHint, false),
+                    // 天气小窗的自动数据刷新间隔，属于小窗展示与更新行为。
+                    selectField(
+                      'refreshMinutes',
+                      T.refreshInterval,
+                      T.refreshHint,
+                      choices.map((minutes) => ({ value: minutes, label: `${minutes} ${T.minutes}` })),
+                      15,
+                    ),
+                  )
+                : null,
+
+              fields && state.tab === 'chip'
+                ? h(
+                    'div',
+                    { className: 'qw-form' },
+                    h('div', { className: 'qw-note' }, T.chipHint),
+                    selectField(
+                      'chipMaxWidth',
+                      T.chipMaxWidth,
+                      T.chipMaxWidthHint,
+                      chipMaxWidthChoices.map((width) => ({ value: width, label: width === 0 ? T.chipWidthAuto : `${width} px` })),
+                      0,
+                    ),
+                    selectField(
+                      'chipFontSize',
+                      T.chipFontSize,
+                      T.chipFontSizeHint,
+                      chipFontSizeChoices.map((size) => ({ value: size, label: `${size} px` })),
+                      12,
+                    ),
+                    toggleField('chipIcon', T.chipIcon, T.chipIconHint),
+                    toggleField('chipPlace', T.chipPlace, T.chipPlaceHint),
+                    toggleField('chipTemp', T.chipTemp, T.chipTempHint),
+                    selectField(
+                      'chipTempMode',
+                      T.chipTempMode,
+                      T.chipTempModeHint,
+                      chipTempModeChoices.map((mode) => ({ value: mode, label: mode === 'now' ? T.chipTempNow : T.chipTempToday })),
+                      'today',
+                    ),
+                    toggleField('chipHumidity', T.chipHumidity, T.chipHumidityHint),
+                    fields.apiAir !== false ? toggleField('chipAqi', T.chipAqi, T.chipAqiHint) : null,
+                    fields.apiWarning !== false ? toggleField('chipAlert', T.chipAlert, T.chipAlertHint) : null,
+                  )
+                : null,
+
+              fields && state.tab === 'location'
+                ? h(
+                    'div',
+                    { className: 'qw-form' },
+                    field('location', T.location, T.locationHint),
+                    h(
+                      'div',
+                      { className: 'qw-row-between', key: 'auto-locate' },
+                      h(
+                        'div',
+                        { style: { display: 'flex', flexDirection: 'column', gap: '1px' } },
+                        h('span', { style: { fontSize: '12px' } }, T.autoLocate),
+                        h('span', { className: 'qw-note' }, T.autoLocateHint),
+                      ),
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'qw-switch',
+                          role: 'switch',
+                          'aria-checked': fields.autoLocate !== false,
+                          'aria-label': T.autoLocate,
+                          'data-on': fields.autoLocate !== false ? 'true' : 'false',
+                          onClick: () => {
+                            const next = fields.autoLocate === false
+                            setUserFields((current) => ({ ...(current ?? {}), autoLocate: next }))
+                            if (next) detectLocation()
+                          },
+                        },
+                      h('i'),
+                      ),
+                    ),
+                    selectField(
+                      'ipProvider',
+                      T.ipProvider,
+                      T.ipProviderHint,
+                      ipProviderChoices.map((provider) => ({
+                        value: provider,
+                        label: provider === 'auto' ? T.ipProviderAuto : provider === 'myip' ? 'MyIP.la' : provider === 'ipapi-co' ? 'ipapi.co' : provider === 'ipapi' ? 'ip-api.com' : 'ipinfo.io',
+                      })),
+                      'auto',
+                    ),
+                    h(
+                      'div',
+                      { className: 'qw-row-between' },
+                      h(
+                        'span',
+                        { className: 'qw-inline qw-note' },
+                        h(PinIcon, { size: 11 }),
+                        state.detected.status === 'working'
+                          ? T.locateWorking
+                          : state.detected.status === 'ok'
+                            ? `${state.detected.place?.name ?? ''}（${locateLabel(state.detected)}）`
+                            : state.detected.status === 'off'
+                              ? T.locateOff
+                              : state.detected.status === 'failed'
+                                ? T.locateFailed
+                                : '',
+                      ),
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'qw-button',
+                          disabled: fields.autoLocate === false || state.detected.status === 'working',
+                          onClick: () => detectLocation(),
+                        },
+                        T.relocate,
+                      ),
                     ),
                   )
                 : null,
@@ -920,190 +1095,12 @@ window.__ModuleLoader__.load({
                   )
                 : null,
 
-              fields && state.tab === 'display'
-                ? h(
-                    'div',
-                    { className: 'qw-form' },
-                    selectField(
-                      'lang',
-                      T.langLabel,
-                      T.langHint,
-                      [
-                        { value: 'auto', label: T.langAuto },
-                        { value: 'zh', label: T.langZh ?? '简体中文' },
-                        { value: 'zh-tw', label: T.langTw ?? '繁體中文' },
-                        { value: 'en', label: T.langEn ?? 'English' },
-                      ],
-                      'auto',
-                    ),
-                    selectField(
-                      'tempUnit',
-                      T.tempUnit,
-                      T.tempUnitHint,
-                      [
-                        { value: 'c', label: T.unitC },
-                        { value: 'f', label: T.unitF },
-                      ],
-                      'c',
-                    ),
-                    selectField(
-                      'iconStyle',
-                      T.iconStyle,
-                      T.iconStyleHint,
-                      [
-                        { value: 'line', label: T.iconStyleLine ?? 'Line' },
-                        { value: 'filled', label: T.iconStyleFilled ?? 'Filled' },
-                        { value: 'duotone', label: T.iconStyleDuotone ?? 'Duotone' },
-                        { value: 'mono', label: T.iconStyleMono ?? 'Mono' },
-                      ],
-                      'line',
-                    ),
-                    selectField(
-                      'hourlyHours',
-                      T.hourlyCount,
-                      T.hourlyCountHint,
-                      hourlyChoices.map((hours) => ({ value: hours, label: `${hours} ${T.hoursUnit}` })),
-                      24,
-                    ),
-                    selectField(
-                      'dailyDays',
-                      T.dailyCount,
-                      T.dailyCountHint,
-                      dailyChoices.map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
-                      3,
-                    ),
-                    selectField(
-                      'historyDays',
-                      T.historyDays,
-                      T.historyDaysHint,
-                      [3, 7, 10].map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
-                      7,
-                    ),
-                    toggleField('dayNightDetail', T.dayNightDetail, T.dayNightDetailHint, false),
-                    selectField(
-                      'refreshMinutes',
-                      T.refreshInterval,
-                      T.refreshHint,
-                      choices.map((minutes) => ({ value: minutes, label: `${minutes} ${T.minutes}` })),
-                      15,
-                    ),
-                  )
-                : null,
-
-              fields && state.tab === 'chip'
-                ? h(
-                    'div',
-                    { className: 'qw-form' },
-                    h('div', { className: 'qw-note' }, T.chipHint),
-                    toggleField('chipIcon', T.chipIcon, T.chipIconHint),
-                    toggleField('chipPlace', T.chipPlace, T.chipPlaceHint),
-                    toggleField('chipTemp', T.chipTemp, T.chipTempHint),
-                    selectField(
-                      'chipTempMode',
-                      T.chipTempMode,
-                      T.chipTempModeHint,
-                      chipTempModeChoices.map((mode) => ({ value: mode, label: mode === 'now' ? T.chipTempNow : T.chipTempToday })),
-                      'today',
-                    ),
-                    toggleField('chipHumidity', T.chipHumidity, T.chipHumidityHint),
-                    fields.apiAir !== false ? toggleField('chipAqi', T.chipAqi, T.chipAqiHint) : null,
-                    fields.apiWarning !== false ? toggleField('chipAlert', T.chipAlert, T.chipAlertHint) : null,
-                    selectField(
-                      'chipMaxWidth',
-                      T.chipMaxWidth,
-                      T.chipMaxWidthHint,
-                      chipMaxWidthChoices.map((width) => ({ value: width, label: width === 0 ? T.chipWidthAuto : `${width} px` })),
-                      0,
-                    ),
-                    selectField(
-                      'chipFontSize',
-                      T.chipFontSize,
-                      T.chipFontSizeHint,
-                      chipFontSizeChoices.map((size) => ({ value: size, label: `${size} px` })),
-                      12,
-                    ),
-                  )
-                : null,
-
-              fields && state.tab === 'location'
-                ? h(
-                    'div',
-                    { className: 'qw-form' },
-                    field('location', T.location, T.locationHint),
-                    h(
-                      'div',
-                      { className: 'qw-row-between', key: 'auto-locate' },
-                      h(
-                        'div',
-                        { style: { display: 'flex', flexDirection: 'column', gap: '1px' } },
-                        h('span', { style: { fontSize: '12px' } }, T.autoLocate),
-                        h('span', { className: 'qw-note' }, T.autoLocateHint),
-                      ),
-                      h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'qw-switch',
-                          role: 'switch',
-                          'aria-checked': fields.autoLocate !== false,
-                          'aria-label': T.autoLocate,
-                          'data-on': fields.autoLocate !== false ? 'true' : 'false',
-                          onClick: () => {
-                            const next = fields.autoLocate === false
-                            setUserFields((current) => ({ ...(current ?? {}), autoLocate: next }))
-                            if (next) detectLocation()
-                          },
-                        },
-                      h('i'),
-                      ),
-                    ),
-                    selectField(
-                      'ipProvider',
-                      T.ipProvider,
-                      T.ipProviderHint,
-                      ipProviderChoices.map((provider) => ({
-                        value: provider,
-                        label: provider === 'auto' ? T.ipProviderAuto : provider === 'myip' ? 'MyIP.la' : provider === 'ipapi-co' ? 'ipapi.co' : provider === 'ipapi' ? 'ip-api.com' : 'ipinfo.io',
-                      })),
-                      'auto',
-                    ),
-                    h(
-                      'div',
-                      { className: 'qw-row-between' },
-                      h(
-                        'span',
-                        { className: 'qw-inline qw-note' },
-                        h(PinIcon, { size: 11 }),
-                        state.detected.status === 'working'
-                          ? T.locateWorking
-                          : state.detected.status === 'ok'
-                            ? `${state.detected.place?.name ?? ''}（${locateLabel(state.detected)}）`
-                            : state.detected.status === 'off'
-                              ? T.locateOff
-                              : state.detected.status === 'failed'
-                                ? T.locateFailed
-                                : '',
-                      ),
-                      h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'qw-button',
-                          disabled: fields.autoLocate === false || state.detected.status === 'working',
-                          onClick: () => detectLocation(),
-                        },
-                        T.relocate,
-                      ),
-                    ),
-                  )
-                : null,
-
               fields && state.tab === 'api'
                 ? h(
                     'div',
                     { className: 'qw-form' },
                     h('div', { className: 'qw-note' }, T.apiGroupsHint),
-                    API_GROUP_ROWS.map((group) =>
+                    API_GROUP_ROWS.flatMap((group) => [
                       group.required
                         ? h(
                             'div',
@@ -1117,7 +1114,17 @@ window.__ModuleLoader__.load({
                             h('span', { className: 'qw-note' }, T.apiGroupForced),
                           )
                         : toggleField(group.key, T[group.label], T.apiGroupOptionalHint, true),
-                    ),
+                      // 历史天气天数由「显示」页迁入，紧跟对应 API 开关，集中同一业务配置。
+                      group.key === 'apiHistory'
+                        ? selectField(
+                            'historyDays',
+                            T.historyDays,
+                            T.historyDaysHint,
+                            [3, 7, 10].map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
+                            7,
+                          )
+                        : null,
+                    ]),
                     h('div', { className: 'qw-note qw-paid', style: { marginTop: '10px' } }, T.apiGroupPaidSection),
                     API_PAID_ROWS.map((group) => paidToggleField(group)),
                     paidConfirm
