@@ -14,9 +14,9 @@
  *     history（历史天气独立小窗，跟随天气小窗刷新按钮后的历史按钮打开，随 apiHistory 开关显隐）、
  *
  * 数据来自 Host 半边的同源路由 /qweather/*；私钥只在 Host 进程里。
- * 改动 client.*.js 分片后同步 touch 本入口，让浏览器按新 mtime 重新拉取分片。
- * 修改任一 client.*.js 分片后请一并 touch 本入口：分块 URL 的 revision 跟随入口 mtime/大小，
- * 入口不变浏览器会继续用缓存的旧分片（「胶囊」页、温度模式与预警精简改动因此不可见）。
+ * 改动 client.*.js 分片后同步修改本入口注释（改变入口大小/revision），让浏览器重新拉取分片。
+ * 修改任一 client.*.js 分片后请一并修改本入口：分块 URL 的 revision 跟随入口内容大小，
+ * 仅 touch mtime 或入口不变时浏览器会继续用缓存的旧分片（样式与设置页改动因此不可见）。
  */
 
 /** 分块缓存的版本戳：与主版本（package.json / client.meta.js）保持同步，测试会校验一致。 */

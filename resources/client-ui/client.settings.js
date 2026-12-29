@@ -1319,15 +1319,19 @@ window.__ModuleLoader__.load({
                       : null,
                     detail?.store?.available
                       ? card(
-                          cardBody(
-                            lead(detail.store.verified ? T.storeSealed : T.storeSealPending),
-                            actionRow(openStoreDir, dirState.busy, dirState.label || T.openStoreDir),
+                          cardBodyTight(
+                            settingRow(
+                              T.openStoreDir,
+                              detail.store.verified ? T.storeSealed : T.storeSealPending,
+                              actionRow(openStoreDir, dirState.busy, dirState.label || T.openStoreDir),
+                            ),
                           ),
                         )
                       : null,
                     // 导入 / 导出：导出单份 .yml，导入后立即热更新。
                     card(
                       cardBody(
+                        h('div', { className: 'qw-setting-label' }, T.transferTitle),
                         lead(T.transferHint),
                         h(
                           'div',
@@ -1355,10 +1359,22 @@ window.__ModuleLoader__.load({
                       ),
                     ),
                     card(
-                      cardBody(lead(T.cacheHint), actionRow(clearCache, cacheState.busy, cacheState.label || T.clearCache)),
+                      cardBodyTight(
+                        settingRow(
+                          T.clearCache,
+                          T.cacheHint,
+                          actionRow(clearCache, cacheState.busy, cacheState.label || T.clearCache),
+                        ),
+                      ),
                     ),
                     card(
-                      cardBody(lead(T.resetHint), actionRow(resetSettings, resetState.busy, resetState.label || T.resetSettings, 'qw-button qw-danger')),
+                      cardBodyTight(
+                        settingRow(
+                          T.resetSettings,
+                          T.resetHint,
+                          actionRow(resetSettings, resetState.busy, resetState.label || T.resetSettings, 'qw-button qw-danger'),
+                        ),
+                      ),
                     ),
                   )
                 : null,
@@ -1369,8 +1385,11 @@ window.__ModuleLoader__.load({
                     { className: 'qw-form' },
                     card(
                       cardBodyTight(
-                        h('div', { className: 'qw-card-head' }, h('h3', { className: 'qw-card-title' }, T.title, h('span', { className: 'qw-pill' }, PLUGIN_STAGE))),
-                        lead(T.aboutIntro),
+                        settingRow(
+                          T.title,
+                          T.aboutIntro,
+                          PLUGIN_STAGE ? h('span', { className: 'qw-pill' }, PLUGIN_STAGE) : null,
+                        ),
                         aboutRow(T.aboutVersion, h('span', { className: 'qw-fingerprint' }, PLUGIN_VERSION)),
                         aboutRow(T.aboutDeveloper, h('span', null, PLUGIN_AUTHOR)),
                         aboutRow(
@@ -1387,6 +1406,7 @@ window.__ModuleLoader__.load({
                     // 在线升级：只检查、不自动安装；安装请用 DSH 的插件管理器。
                     card(
                       cardBody(
+                        h('div', { className: 'qw-setting-label' }, T.updateTitle),
                         lead(T.updateHint),
                         lead(T.updateAuto),
                         h(
@@ -1432,7 +1452,7 @@ window.__ModuleLoader__.load({
                     // 此处是归因说明链接与空气质量归因原文。
                     card(
                       cardBodyTight(
-                        h('div', { className: 'qw-card-head' }, h('h3', { className: 'qw-card-title' }, T.attributionTitle)),
+                        h('div', { className: 'qw-setting-label' }, T.attributionTitle),
                         aboutRow(
                           T.attributionLink,
                           h(
