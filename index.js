@@ -44,6 +44,8 @@ export function apply(ctx, _config) {
     keySource: '',
     cache: new Map(),
     inflight: new Map(),
+    // 用量月样本的持久化目录由 store.path 推导，必须在初始 state 上带上。
+    storePath: store.path,
   }
   // 进程启动链上的一次性动作：若本机存在可信的历史版本配置，先转换再读取。
   // 只在这里触发——界面重载、保存、导入导出都不会走这条迁移路径。

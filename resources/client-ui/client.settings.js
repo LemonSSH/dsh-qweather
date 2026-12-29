@@ -156,6 +156,8 @@ window.__ModuleLoader__.load({
         const [gateItems, setGateItems] = React.useState([])
         // 本机凭据重置按钮的二次确认状态。
         const [keyResetState, setKeyResetState] = React.useState({ busy: false, label: '', armed: false })
+        // 二级菜单展开状态：只控制显示/隐藏，不改变任何设置项自身的样式。
+        const [openSub, setOpenSub] = React.useState({})
         const privateInput = React.useRef(null)
         const publicInput = React.useRef(null)
         const importInput = React.useRef(null)
@@ -520,13 +522,50 @@ window.__ModuleLoader__.load({
           })
         }
 
+        /** 统一卡片分区：每张卡片用 1px 边框与分层底色把相关设置归组。 */
+        const card = (...children) => h('div', { className: 'qw-card' }, ...children)
+        const cardBody = (...children) => h('div', { className: 'qw-card-body' }, ...children)
+        const cardBodyTight = (...children) => h('div', { className: 'qw-card-body qw-card-body--tight' }, ...children)
+        const lead = (text) => h('div', { className: 'qw-card-lead' }, text)
+        const cardHead = (title, end = null) =>
+          h('div', { className: 'qw-card-head' }, h('span', { className: 'qw-card-title' }, title), end)
+
+        /** 统一设置行：左标签(+说明)，右侧控件；before 用于二级菜单展开箭头。 */
+        const settingRow = (label, hint, end, options = {}) =>
+          h(
+            'div',
+            { className: 'qw-setting', key: options.key },
+            h(
+              'div',
+              { className: 'qw-setting-main' },
+              options.before ? h('div', { className: 'qw-row-left' }, options.before) : null,
+              h(
+                'div',
+                { className: 'qw-setting-text' },
+                h('span', { className: 'qw-setting-label' }, label),
+                hint ? h('span', { className: 'qw-setting-hint' }, hint) : null,
+              ),
+            ),
+            h('div', { className: 'qw-setting-end' }, end),
+          )
+
+        /** 统一提示条：用于外部写入确认、凭据重置、付费 API 二次确认等。 */
+        const banner = (title, body, actions = null, tone = '') =>
+          h(
+            'div',
+            { className: `qw-banner${tone ? ` qw-banner--${tone}` : ''}` },
+            title ? h('div', { className: 'qw-banner-title' }, title) : null,
+            body ? h('div', null, body) : null,
+            actions ? h('div', { className: 'qw-banner-actions' }, actions) : null,
+          )
+
         const field = (name, label, hint, options = {}) =>
           h(
             'label',
             { className: 'qw-field', key: name },
             h(
               'span',
-              null,
+              { className: 'qw-field-label' },
               label,
               options.required ? h('span', { key: 'req', className: 'qw-req' }, ' *') : null,
             ),
@@ -538,7 +577,7 @@ window.__ModuleLoader__.load({
               spellCheck: false,
               placeholder: options.placeholder ?? '',
             }),
-            hint ? h('span', null, hint) : null,
+            hint ? h('span', { className: 'qw-field-hint' }, hint) : null,
           )
 
         /** 下拉字段：options 为 [{ value, label }]，fallback 用于字段为空时的显示值。 */
@@ -546,40 +585,63 @@ window.__ModuleLoader__.load({
           h(
             'label',
             { className: 'qw-field', key: name },
-            h('span', null, label),
+            h('span', { className: 'qw-field-label' }, label),
             h(
               'select',
               { className: 'qw-select', value: String(fields?.[name] ?? fallback), onChange: set(name) },
               options.map((option) => h('option', { key: String(option.value), value: String(option.value) }, option.label)),
             ),
-            hint ? h('span', null, hint) : null,
+            hint ? h('span', { className: 'qw-field-hint' }, hint) : null,
           )
 
-        /** 布尔开关行：左标签(+说明)，右侧 qw-switch；defaultOn 决定字段缺失时的状态。 */
-        const toggleField = (name, label, hint, defaultOn = true) => {
+        /**
+         * 布尔开关行：左标签(+说明)，右侧 qw-switch；defaultOn 决定字段缺失时的状态。
+         * sub 传入 { key, label, content } 时在设置项左侧加下拉箭头，点击展开对应的二级设置，
+         * 不再单独占一行；父开关关闭时箭头与二级设置一并隐藏，保存值不变。
+         */
+        const toggleField = (name, label, hint, defaultOn = true, sub = null) => {
           const isOn = (current) => (current?.[name] === undefined ? defaultOn : current[name] !== false)
+          const on = isOn(fields)
+          const subKey = sub ? (sub.key ?? name) : ''
+          const expanded = Boolean(sub && on && openSub[subKey])
           return h(
             'div',
-            { className: 'qw-row-between', key: name },
-            h(
-              'div',
-              { style: { display: 'flex', flexDirection: 'column', gap: '1px' } },
-              h('span', { style: { fontSize: '12px' } }, label),
-              hint ? h('span', { className: 'qw-note' }, hint) : null,
-            ),
-            h(
-              'button',
+            { className: 'qw-sub-group', key: sub ? `sub-${name}` : name },
+            settingRow(
+              label,
+              hint,
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'qw-switch',
+                  role: 'switch',
+                  'aria-checked': on,
+                  'aria-label': label,
+                  'data-on': on ? 'true' : 'false',
+                  onClick: () => setUserFields((current) => ({ ...(current ?? {}), [name]: !isOn(current) })),
+                },
+                h('i'),
+              ),
               {
-                type: 'button',
-                className: 'qw-switch',
-                role: 'switch',
-                'aria-checked': isOn(fields),
-                'aria-label': label,
-                'data-on': isOn(fields) ? 'true' : 'false',
-                onClick: () => setUserFields((current) => ({ ...(current ?? {}), [name]: !isOn(current) })),
+                before: sub && on
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'qw-sub-toggle',
+                        'aria-label': sub.label,
+                        title: sub.label,
+                        'aria-expanded': expanded,
+                        'data-expanded': expanded ? 'true' : 'false',
+                        onClick: () => setOpenSub((current) => ({ ...(current ?? {}), [subKey]: !current?.[subKey] })),
+                      },
+                      expanded ? '▾' : '▸',
+                    )
+                  : null,
               },
-              h('i'),
             ),
+            expanded ? h('div', { className: 'qw-sub-body' }, sub.content) : null,
           )
         }
 
@@ -588,21 +650,13 @@ window.__ModuleLoader__.load({
           const name = group.key
           const label = T[group.label]
           const on = fields?.[name] === true
-          return h(
-            'div',
-            { className: 'qw-row-between', key: name },
-              h(
-                'div',
-                { style: { display: 'flex', flexDirection: 'column', gap: '1px' } },
-                h('span', { style: { fontSize: '12px' } }, label),
-                h(
-                  'span',
-                  { className: 'qw-note' },
-                  T.apiGroupPaidHintPrefix,
-                  h('span', { className: 'qw-paid' }, T.apiGroupPaidInline),
-                  T.apiGroupPaidHintTail,
-                ),
-              ),
+          return settingRow(
+            label,
+            [
+              T.apiGroupPaidHintPrefix,
+              h('span', { className: 'qw-paid' }, T.apiGroupPaidInline),
+              T.apiGroupPaidHintTail,
+            ],
             h(
               'button',
               {
@@ -632,6 +686,7 @@ window.__ModuleLoader__.load({
               },
               h('i'),
             ),
+            { key: name },
           )
         }
 
@@ -657,7 +712,7 @@ window.__ModuleLoader__.load({
             h(
               'label',
               { className: 'qw-field', key: passKey },
-              h('span', null, T.proxyPassword),
+              h('span', { className: 'qw-field-label' }, T.proxyPassword),
               h('input', {
                 className: 'qw-input',
                 type: 'password',
@@ -669,7 +724,7 @@ window.__ModuleLoader__.load({
               }),
               h(
                 'span',
-                { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+                { className: 'qw-field-hint qw-hint-row' },
                 T.proxyPasswordHint,
                 fields?.[hasKey]
                   ? h(
@@ -687,13 +742,14 @@ window.__ModuleLoader__.load({
           ]
         }
 
-        const tab = (id, label) =>
+        const tab = (id, label, section = false) =>
           h(
             'button',
             {
               type: 'button',
               className: 'qw-tab',
               'data-active': state.tab === id ? 'true' : undefined,
+              'data-section': section ? 'true' : undefined,
               'aria-selected': state.tab === id,
               role: 'tab',
               onClick: () => patch({ tab: id }),
@@ -703,12 +759,7 @@ window.__ModuleLoader__.load({
 
         /** 关于页一行：左标签右内容。 */
         const aboutRow = (label, value) =>
-          h(
-            'div',
-            { className: 'qw-row-between', key: label },
-            h('span', { className: 'qw-note' }, label),
-            value,
-          )
+          settingRow(label, null, value, { key: label })
 
         /** 维护页单按钮行：打开目录 / 清缓存 / 重置。 */
         const actionRow = (onClick, disabled, label, className = 'qw-button') =>
@@ -802,11 +853,11 @@ window.__ModuleLoader__.load({
               tab('display', T.tabDisplay),
               tab('chip', T.tabChip),
               tab('location', T.tabLocation),
-              tab('credentials', T.tabCredentials),
+              tab('credentials', T.tabCredentials, true),
               tab('api', T.tabApi),
               tab('usage', T.tabUsage),
-              tab('network', T.tabNetwork),
-              tab('maintenance', T.tabMaintenance),
+              tab('network', T.tabNetwork, true),
+              tab('maintenance', T.tabMaintenance, true),
               tab('about', T.tabAbout),
             ),
             h(
@@ -818,16 +869,20 @@ window.__ModuleLoader__.load({
               gateItems.length
                 ? h(
                     'div',
-                    { className: 'qw-note qw-gate-banner', key: 'gate-banner' },
-                    h('div', null, T.gatePending),
-                    ...gateItems.map((item) =>
-                      h(
-                        'div',
-                        { className: 'qw-file-row', key: item.id },
-                        h('span', null, GATE_ACTION_LABELS[item.action] ?? item.action),
-                        h('button', { type: 'button', className: 'qw-button', onClick: () => gateDecide(item.id, true) }, T.gateAllow),
-                        h('button', { type: 'button', className: 'qw-button qw-danger', onClick: () => gateDecide(item.id, false) }, T.gateDeny),
+                    { key: 'gate-banner' },
+                    banner(
+                      T.gatePending,
+                      gateItems.map((item) =>
+                        h(
+                          'div',
+                          { className: 'qw-banner-actions', key: item.id },
+                          h('span', null, GATE_ACTION_LABELS[item.action] ?? item.action),
+                          h('button', { type: 'button', className: 'qw-button', onClick: () => gateDecide(item.id, true) }, T.gateAllow),
+                          h('button', { type: 'button', className: 'qw-button qw-danger', onClick: () => gateDecide(item.id, false) }, T.gateDeny),
+                        ),
                       ),
+                      null,
+                      'warn',
                     ),
                   )
                 : null,
@@ -836,13 +891,17 @@ window.__ModuleLoader__.load({
               detail?.store?.needsKeyReset
                 ? h(
                     'div',
-                    { className: 'qw-note qw-error', key: 'key-reset-banner' },
-                    h('div', null, T.storeKeyResetNeeded),
-                    actionRow(
-                      resetLocalCreds,
-                      keyResetState.busy,
-                      keyResetState.label || T.storeKeyResetAction,
-                      'qw-button qw-danger',
+                    { key: 'key-reset-banner' },
+                    banner(
+                      T.storeKeyResetNeeded,
+                      null,
+                      actionRow(
+                        resetLocalCreds,
+                        keyResetState.busy,
+                        keyResetState.label || T.storeKeyResetAction,
+                        'qw-button qw-danger',
+                      ),
+                      'error',
                     ),
                   )
                 : null,
@@ -851,62 +910,70 @@ window.__ModuleLoader__.load({
                 ? h(
                     'div',
                     { className: 'qw-form' },
-                    selectField(
-                      'lang',
-                      T.langLabel,
-                      T.langHint,
-                      [
-                        { value: 'auto', label: T.langAuto },
-                        { value: 'zh', label: T.langZh ?? '简体中文' },
-                        { value: 'zh-tw', label: T.langTw ?? '繁體中文' },
-                        { value: 'en', label: T.langEn ?? 'English' },
-                      ],
-                      'auto',
+                    card(
+                      cardBody(
+                        selectField(
+                          'lang',
+                          T.langLabel,
+                          T.langHint,
+                          [
+                            { value: 'auto', label: T.langAuto },
+                            { value: 'zh', label: T.langZh ?? '简体中文' },
+                            { value: 'zh-tw', label: T.langTw ?? '繁體中文' },
+                            { value: 'en', label: T.langEn ?? 'English' },
+                          ],
+                          'auto',
+                        ),
+                        // 天气小窗的自动数据刷新间隔，属于小窗展示与更新行为。
+                        selectField(
+                          'refreshMinutes',
+                          T.refreshInterval,
+                          T.refreshHint,
+                          choices.map((minutes) => ({ value: minutes, label: `${minutes} ${T.minutes}` })),
+                          15,
+                        ),
+                        selectField(
+                          'tempUnit',
+                          T.tempUnit,
+                          T.tempUnitHint,
+                          [
+                            { value: 'c', label: T.unitC },
+                            { value: 'f', label: T.unitF },
+                          ],
+                          'c',
+                        ),
+                        selectField(
+                          'iconStyle',
+                          T.iconStyle,
+                          T.iconStyleHint,
+                          [
+                            { value: 'line', label: T.iconStyleLine ?? 'Line' },
+                            { value: 'filled', label: T.iconStyleFilled ?? 'Filled' },
+                            { value: 'duotone', label: T.iconStyleDuotone ?? 'Duotone' },
+                            { value: 'mono', label: T.iconStyleMono ?? 'Mono' },
+                          ],
+                          'line',
+                        ),
+                      ),
                     ),
-                    selectField(
-                      'tempUnit',
-                      T.tempUnit,
-                      T.tempUnitHint,
-                      [
-                        { value: 'c', label: T.unitC },
-                        { value: 'f', label: T.unitF },
-                      ],
-                      'c',
-                    ),
-                    selectField(
-                      'iconStyle',
-                      T.iconStyle,
-                      T.iconStyleHint,
-                      [
-                        { value: 'line', label: T.iconStyleLine ?? 'Line' },
-                        { value: 'filled', label: T.iconStyleFilled ?? 'Filled' },
-                        { value: 'duotone', label: T.iconStyleDuotone ?? 'Duotone' },
-                        { value: 'mono', label: T.iconStyleMono ?? 'Mono' },
-                      ],
-                      'line',
-                    ),
-                    selectField(
-                      'hourlyHours',
-                      T.hourlyCount,
-                      T.hourlyCountHint,
-                      hourlyChoices.map((hours) => ({ value: hours, label: `${hours} ${T.hoursUnit}` })),
-                      24,
-                    ),
-                    selectField(
-                      'dailyDays',
-                      T.dailyCount,
-                      T.dailyCountHint,
-                      dailyChoices.map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
-                      3,
-                    ),
-                    toggleField('dayNightDetail', T.dayNightDetail, T.dayNightDetailHint, false),
-                    // 天气小窗的自动数据刷新间隔，属于小窗展示与更新行为。
-                    selectField(
-                      'refreshMinutes',
-                      T.refreshInterval,
-                      T.refreshHint,
-                      choices.map((minutes) => ({ value: minutes, label: `${minutes} ${T.minutes}` })),
-                      15,
+                    card(
+                      cardBody(
+                        selectField(
+                          'hourlyHours',
+                          T.hourlyCount,
+                          T.hourlyCountHint,
+                          hourlyChoices.map((hours) => ({ value: hours, label: `${hours} ${T.hoursUnit}` })),
+                          24,
+                        ),
+                        selectField(
+                          'dailyDays',
+                          T.dailyCount,
+                          T.dailyCountHint,
+                          dailyChoices.map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
+                          3,
+                        ),
+                        toggleField('dayNightDetail', T.dayNightDetail, T.dayNightDetailHint, false),
+                      ),
                     ),
                   )
                 : null,
@@ -915,34 +982,46 @@ window.__ModuleLoader__.load({
                 ? h(
                     'div',
                     { className: 'qw-form' },
-                    h('div', { className: 'qw-note' }, T.chipHint),
-                    selectField(
-                      'chipMaxWidth',
-                      T.chipMaxWidth,
-                      T.chipMaxWidthHint,
-                      chipMaxWidthChoices.map((width) => ({ value: width, label: width === 0 ? T.chipWidthAuto : `${width} px` })),
-                      0,
+                    card(
+                      cardBodyTight(
+                        lead(T.chipHint),
+                        toggleField('chipIcon', T.chipIcon, T.chipIconHint),
+                        toggleField('chipPlace', T.chipPlace, T.chipPlaceHint),
+                        // 温度显示方式是「温度」开关的二级设置，由左侧下拉箭头展开。
+                        toggleField('chipTemp', T.chipTemp, T.chipTempHint, true, {
+                          key: 'chipTempMode',
+                          label: T.chipTempMore,
+                          content: selectField(
+                            'chipTempMode',
+                            T.chipTempMode,
+                            T.chipTempModeHint,
+                            chipTempModeChoices.map((mode) => ({ value: mode, label: mode === 'now' ? T.chipTempNow : T.chipTempToday })),
+                            'today',
+                          ),
+                        }),
+                        toggleField('chipHumidity', T.chipHumidity, T.chipHumidityHint),
+                        fields.apiAir !== false ? toggleField('chipAqi', T.chipAqi, T.chipAqiHint) : null,
+                        fields.apiWarning !== false ? toggleField('chipAlert', T.chipAlert, T.chipAlertHint) : null,
+                      ),
                     ),
-                    selectField(
-                      'chipFontSize',
-                      T.chipFontSize,
-                      T.chipFontSizeHint,
-                      chipFontSizeChoices.map((size) => ({ value: size, label: `${size} px` })),
-                      12,
+                    card(
+                      cardBody(
+                        selectField(
+                          'chipMaxWidth',
+                          T.chipMaxWidth,
+                          T.chipMaxWidthHint,
+                          chipMaxWidthChoices.map((width) => ({ value: width, label: width === 0 ? T.chipWidthAuto : `${width} px` })),
+                          0,
+                        ),
+                        selectField(
+                          'chipFontSize',
+                          T.chipFontSize,
+                          T.chipFontSizeHint,
+                          chipFontSizeChoices.map((size) => ({ value: size, label: `${size} px` })),
+                          12,
+                        ),
+                      ),
                     ),
-                    toggleField('chipIcon', T.chipIcon, T.chipIconHint),
-                    toggleField('chipPlace', T.chipPlace, T.chipPlaceHint),
-                    toggleField('chipTemp', T.chipTemp, T.chipTempHint),
-                    selectField(
-                      'chipTempMode',
-                      T.chipTempMode,
-                      T.chipTempModeHint,
-                      chipTempModeChoices.map((mode) => ({ value: mode, label: mode === 'now' ? T.chipTempNow : T.chipTempToday })),
-                      'today',
-                    ),
-                    toggleField('chipHumidity', T.chipHumidity, T.chipHumidityHint),
-                    fields.apiAir !== false ? toggleField('chipAqi', T.chipAqi, T.chipAqiHint) : null,
-                    fields.apiWarning !== false ? toggleField('chipAlert', T.chipAlert, T.chipAlertHint) : null,
                   )
                 : null,
 
@@ -950,70 +1029,72 @@ window.__ModuleLoader__.load({
                 ? h(
                     'div',
                     { className: 'qw-form' },
-                    field('location', T.location, T.locationHint),
-                    h(
-                      'div',
-                      { className: 'qw-row-between', key: 'auto-locate' },
-                      h(
-                        'div',
-                        { style: { display: 'flex', flexDirection: 'column', gap: '1px' } },
-                        h('span', { style: { fontSize: '12px' } }, T.autoLocate),
-                        h('span', { className: 'qw-note' }, T.autoLocateHint),
-                      ),
-                      h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'qw-switch',
-                          role: 'switch',
-                          'aria-checked': fields.autoLocate !== false,
-                          'aria-label': T.autoLocate,
-                          'data-on': fields.autoLocate !== false ? 'true' : 'false',
-                          onClick: () => {
-                            const next = fields.autoLocate === false
-                            setUserFields((current) => ({ ...(current ?? {}), autoLocate: next }))
-                            if (next) detectLocation()
-                          },
-                        },
-                      h('i'),
+                    card(
+                      cardBody(
+                        field('location', T.location, T.locationHint),
+                        settingRow(
+                          T.autoLocate,
+                          T.autoLocateHint,
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'qw-switch',
+                              role: 'switch',
+                              'aria-checked': fields.autoLocate !== false,
+                              'aria-label': T.autoLocate,
+                              'data-on': fields.autoLocate !== false ? 'true' : 'false',
+                              onClick: () => {
+                                const next = fields.autoLocate === false
+                                setUserFields((current) => ({ ...(current ?? {}), autoLocate: next }))
+                                if (next) detectLocation()
+                              },
+                            },
+                            h('i'),
+                          ),
+                          { key: 'auto-locate' },
+                        ),
+                        selectField(
+                          'ipProvider',
+                          T.ipProvider,
+                          T.ipProviderHint,
+                          ipProviderChoices.map((provider) => ({
+                            value: provider,
+                            label: provider === 'auto' ? T.ipProviderAuto : provider === 'myip' ? 'MyIP.la' : provider === 'ipapi-co' ? 'ipapi.co' : provider === 'ipapi' ? 'ip-api.com' : 'ipinfo.io',
+                          })),
+                          'auto',
+                        ),
                       ),
                     ),
-                    selectField(
-                      'ipProvider',
-                      T.ipProvider,
-                      T.ipProviderHint,
-                      ipProviderChoices.map((provider) => ({
-                        value: provider,
-                        label: provider === 'auto' ? T.ipProviderAuto : provider === 'myip' ? 'MyIP.la' : provider === 'ipapi-co' ? 'ipapi.co' : provider === 'ipapi' ? 'ip-api.com' : 'ipinfo.io',
-                      })),
-                      'auto',
-                    ),
-                    h(
-                      'div',
-                      { className: 'qw-row-between' },
-                      h(
-                        'span',
-                        { className: 'qw-inline qw-note' },
-                        h(PinIcon, { size: 11 }),
-                        state.detected.status === 'working'
-                          ? T.locateWorking
-                          : state.detected.status === 'ok'
-                            ? `${state.detected.place?.name ?? ''}（${locateLabel(state.detected)}）`
-                            : state.detected.status === 'off'
-                              ? T.locateOff
-                              : state.detected.status === 'failed'
-                                ? T.locateFailed
-                                : '',
-                      ),
-                      h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'qw-button',
-                          disabled: fields.autoLocate === false || state.detected.status === 'working',
-                          onClick: () => detectLocation(),
-                        },
-                        T.relocate,
+                    card(
+                      cardBody(
+                        settingRow(
+                          h(
+                            'span',
+                            { className: 'qw-inline' },
+                            h(PinIcon, { size: 11 }),
+                            state.detected.status === 'working'
+                              ? T.locateWorking
+                              : state.detected.status === 'ok'
+                                ? `${state.detected.place?.name ?? ''}（${locateLabel(state.detected)}）`
+                                : state.detected.status === 'off'
+                                  ? T.locateOff
+                                  : state.detected.status === 'failed'
+                                    ? T.locateFailed
+                                    : '',
+                          ),
+                          null,
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'qw-button',
+                              disabled: fields.autoLocate === false || state.detected.status === 'working',
+                              onClick: () => detectLocation(),
+                            },
+                            T.relocate,
+                          ),
+                        ),
                       ),
                     ),
                   )
@@ -1023,75 +1104,90 @@ window.__ModuleLoader__.load({
                 ? h(
                     'div',
                     { className: 'qw-form' },
-                    h('div', { className: 'qw-note' }, T.credentialsHint),
-                    h(
-                      'a',
-                      {
-                        className: 'qw-link',
-                        href: 'https://console.qweather.com/',
-                        target: '_blank',
-                        rel: 'noreferrer noopener',
-                        title: 'https://console.qweather.com/',
-                      },
-                      `↗ ${T.consoleLink}`,
-                    ),
-                    field('apiHost', T.apiHost, T.apiHostHint, { required: true }),
-                    field('projectId', T.projectId, '', { required: true }),
-                    field('keyId', T.keyId, '', { required: true }),
-                    field('developerId', T.developerId, T.developerIdHint, { required: true }),
-                    h(
-                      'div',
-                      { className: 'qw-field', key: 'keys' },
-                      h('span', null, T.privateKey, h('span', { key: 'req', className: 'qw-req' }, ' *')),
-                      h(
-                        'a',
-                        {
-                          className: 'qw-link',
-                          href: 'https://dev.qweather.com/docs/configuration/authentication/#generate-ed25519-key',
-                          target: '_blank',
-                          rel: 'noreferrer noopener',
-                          title: 'https://dev.qweather.com/docs/configuration/authentication/#generate-ed25519-key',
-                        },
-                        `↗ ${T.tutorialLink}`,
-                      ),
-                      h(
-                        'div',
-                        { className: 'qw-file-row' },
+                    card(
+                      cardBody(
+                        lead(T.credentialsHint),
                         h(
-                          'button',
+                          'a',
                           {
-                            type: 'button',
-                            className: 'qw-button',
-                            onClick: generateKeypair,
-                            disabled: keyBusy,
-                            title: T.generateKeyHint,
+                            className: 'qw-link',
+                            href: 'https://console.qweather.com/',
+                            target: '_blank',
+                            rel: 'noreferrer noopener',
+                            title: 'https://console.qweather.com/',
                           },
-                          keyBusy ? T.generating : T.generateKeyPair,
+                          `↗ ${T.consoleLink}`,
                         ),
-                        h('button', { type: 'button', className: 'qw-button', onClick: () => publicInput.current?.click() }, T.selectPublicKey),
-                        h('button', { type: 'button', className: 'qw-button', onClick: () => privateInput.current?.click() }, T.selectPrivateKey),
-                        showPair
-                          ? h('span', { className: keyPair === 'match' ? 'qw-ok' : 'qw-error' }, keyPair === 'match' ? T.keyMatch : T.keyMismatch)
-                          : null,
+                        field('apiHost', T.apiHost, T.apiHostHint, { required: true }),
+                        field('projectId', T.projectId, '', { required: true }),
+                        field('keyId', T.keyId, '', { required: true }),
+                        field('developerId', T.developerId, T.developerIdHint, { required: true }),
                       ),
-                      keyConfirm
-                        ? h(
-                            'div',
-                            { className: 'qw-note', key: 'key-confirm' },
-                            h('span', null, keyConfirm.message),
-                            h('button', { type: 'button', className: 'qw-button', onClick: keyConfirm.yes }, T.confirm),
-                            h('button', { type: 'button', className: 'qw-button', onClick: keyConfirm.no }, T.cancel),
-                          )
-                        : null,
-                      h('span', { className: hasKeySource ? undefined : 'qw-error' }, keyStatus),
-                      hasPublicFile && !hasKeySource ? h('span', { className: 'qw-note' }, T.publicOnlyHint) : null,
-                      fingerprint
-                        ? h('span', { className: 'qw-fingerprint', title: T.publicFingerprintHint }, `${T.publicFingerprint}：${fingerprint}`)
-                        : null,
-                      keyFileInput(privateInput, importKeyFile('private')),
-                      keyFileInput(publicInput, importKeyFile('public')),
                     ),
-                    h('div', { className: 'qw-note qw-req-note' }, h('span', { className: 'qw-req' }, '*'), ' ', T.requiredNote),
+                    card(
+                      cardBody(
+                        h(
+                          'div',
+                          { className: 'qw-field', key: 'keys' },
+                          h(
+                            'span',
+                            { className: 'qw-field-label' },
+                            T.privateKey,
+                            h('span', { key: 'req', className: 'qw-req' }, ' *'),
+                          ),
+                          h(
+                            'a',
+                            {
+                              className: 'qw-link',
+                              href: 'https://dev.qweather.com/docs/configuration/authentication/#generate-ed25519-key',
+                              target: '_blank',
+                              rel: 'noreferrer noopener',
+                              title: 'https://dev.qweather.com/docs/configuration/authentication/#generate-ed25519-key',
+                            },
+                            `↗ ${T.tutorialLink}`,
+                          ),
+                          h(
+                            'div',
+                            { className: 'qw-file-row' },
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: 'qw-button',
+                                onClick: generateKeypair,
+                                disabled: keyBusy,
+                                title: T.generateKeyHint,
+                              },
+                              keyBusy ? T.generating : T.generateKeyPair,
+                            ),
+                            h('button', { type: 'button', className: 'qw-button', onClick: () => publicInput.current?.click() }, T.selectPublicKey),
+                            h('button', { type: 'button', className: 'qw-button', onClick: () => privateInput.current?.click() }, T.selectPrivateKey),
+                            showPair
+                              ? h('span', { className: keyPair === 'match' ? 'qw-ok' : 'qw-error' }, keyPair === 'match' ? T.keyMatch : T.keyMismatch)
+                              : null,
+                          ),
+                          keyConfirm
+                            ? banner(
+                                keyConfirm.message,
+                                null,
+                                [
+                                  h('button', { key: 'yes', type: 'button', className: 'qw-button', onClick: keyConfirm.yes }, T.confirm),
+                                  h('button', { key: 'no', type: 'button', className: 'qw-button', onClick: keyConfirm.no }, T.cancel),
+                                ],
+                                'warn',
+                              )
+                            : null,
+                          h('span', { className: hasKeySource ? 'qw-card-lead' : 'qw-error' }, keyStatus),
+                          hasPublicFile && !hasKeySource ? h('span', { className: 'qw-card-lead' }, T.publicOnlyHint) : null,
+                          fingerprint
+                            ? h('span', { className: 'qw-fingerprint', title: T.publicFingerprintHint }, `${T.publicFingerprint}：${fingerprint}`)
+                            : null,
+                          keyFileInput(privateInput, importKeyFile('private')),
+                          keyFileInput(publicInput, importKeyFile('public')),
+                        ),
+                        lead(h('span', null, h('span', { className: 'qw-req' }, '*'), ' ', T.requiredNote)),
+                      ),
+                    ),
                   )
                 : null,
 
@@ -1099,55 +1195,63 @@ window.__ModuleLoader__.load({
                 ? h(
                     'div',
                     { className: 'qw-form' },
-                    h('div', { className: 'qw-note' }, T.apiGroupsHint),
-                    API_GROUP_ROWS.flatMap((group) => [
-                      group.required
-                        ? h(
-                            'div',
-                            { className: 'qw-row-between', key: group.key },
-                            h(
-                              'div',
-                              { style: { display: 'flex', flexDirection: 'column', gap: '1px' } },
-                              h('span', { style: { fontSize: '12px' } }, T[group.label]),
-                              h('span', { className: 'qw-note' }, T.apiGroupBaseHint),
-                            ),
-                            h('span', { className: 'qw-note' }, T.apiGroupForced),
-                          )
-                        : toggleField(group.key, T[group.label], T.apiGroupOptionalHint, true),
-                      // 历史天气天数由「显示」页迁入，紧跟对应 API 开关，集中同一业务配置。
-                      group.key === 'apiHistory'
-                        ? selectField(
-                            'historyDays',
-                            T.historyDays,
-                            T.historyDaysHint,
-                            [3, 7, 10].map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
-                            7,
-                          )
-                        : null,
-                    ]),
-                    h('div', { className: 'qw-note qw-paid', style: { marginTop: '10px' } }, T.apiGroupPaidSection),
-                    API_PAID_ROWS.map((group) => paidToggleField(group)),
-                    paidConfirm
-                      ? h(
-                          'div',
-                          { className: 'qw-paid-confirm', key: 'paid-confirm', role: 'alertdialog' },
-                          h(
-                            'div',
-                            null,
-                            T.paidApiEnableConfirm,
-                            h('span', { className: 'qw-paid' }, T.apiGroupPaidInline),
-                            T.paidApiEnableConfirmOpen,
-                            paidConfirm.label,
-                            T.paidApiEnableConfirmTail,
-                          ),
-                          h(
-                            'div',
-                            { className: 'qw-row-between', style: { marginTop: '6px' } },
-                            h('button', { type: 'button', className: 'qw-button qw-danger', onClick: paidConfirm.yes }, T.confirm),
-                            h('button', { type: 'button', className: 'qw-button', onClick: paidConfirm.no }, T.cancel),
-                          ),
-                        )
-                      : null,
+                    card(
+                      cardBodyTight(
+                        lead(T.apiGroupsHint),
+                        API_GROUP_ROWS.flatMap((group) => [
+                          group.required
+                            ? settingRow(
+                                T[group.label],
+                                T.apiGroupBaseHint,
+                                h('span', { className: 'qw-pill' }, T.apiGroupForced),
+                                { key: group.key },
+                              )
+                            : toggleField(
+                                group.key,
+                                T[group.label],
+                                T.apiGroupOptionalHint,
+                                true,
+                                // 历史天气天数是「历史天气」API 开关的二级设置，由左侧下拉箭头展开。
+                                group.key === 'apiHistory'
+                                  ? {
+                                      key: 'historyDays',
+                                      label: T.historyDaysMore,
+                                      content: selectField(
+                                        'historyDays',
+                                        T.historyDays,
+                                        T.historyDaysHint,
+                                        [3, 7, 10].map((days) => ({ value: days, label: `${days} ${T.daysUnit}` })),
+                                        7,
+                                      ),
+                                    }
+                                  : null,
+                              ),
+                        ]),
+                      ),
+                    ),
+                    card(
+                      cardBodyTight(
+                        h('div', { className: 'qw-card-lead qw-paid' }, T.apiGroupPaidSection),
+                        API_PAID_ROWS.map((group) => paidToggleField(group)),
+                        paidConfirm
+                          ? banner(
+                              null,
+                              [
+                                T.paidApiEnableConfirm,
+                                h('span', { className: 'qw-paid' }, T.apiGroupPaidInline),
+                                T.paidApiEnableConfirmOpen,
+                                paidConfirm.label,
+                                T.paidApiEnableConfirmTail,
+                              ],
+                              [
+                                h('button', { key: 'yes', type: 'button', className: 'qw-button qw-danger', onClick: paidConfirm.yes }, T.confirm),
+                                h('button', { key: 'no', type: 'button', className: 'qw-button', onClick: paidConfirm.no }, T.cancel),
+                              ],
+                              'error',
+                            )
+                          : null,
+                      ),
+                    ),
                   )
                 : null,
 
@@ -1159,41 +1263,49 @@ window.__ModuleLoader__.load({
                 ? h(
                     'div',
                     { className: 'qw-form' },
-                    h('div', { className: 'qw-note' }, T.networkHint),
-                    selectField(
-                      'networkMode',
-                      T.networkMode,
-                      T.networkModeHint,
-                      [
-                        { value: 'none', label: T.networkNone },
-                        { value: 'system', label: T.networkSystem },
-                        { value: 'custom', label: T.networkCustom },
-                      ],
-                      'none',
+                    card(
+                      cardBody(
+                        lead(T.networkHint),
+                        selectField(
+                          'networkMode',
+                          T.networkMode,
+                          T.networkModeHint,
+                          [
+                            { value: 'none', label: T.networkNone },
+                            { value: 'system', label: T.networkSystem },
+                            { value: 'custom', label: T.networkCustom },
+                          ],
+                          'none',
+                        ),
+                        fields.networkMode === 'custom'
+                          ? h(
+                              'div',
+                              { className: 'qw-card-body qw-card-body--tight' },
+                              selectField(
+                                'proxyType',
+                                T.proxyType,
+                                T.proxyTypeHint,
+                                [
+                                  { value: 'http', label: T.proxyHttp },
+                                  { value: 'socks5', label: T.proxySocks5 },
+                                ],
+                                'http',
+                              ),
+                              fields.proxyType === 'socks5'
+                                ? field('socks5Proxy', T.socks5Proxy, T.socks5ProxyHint, { placeholder: 'socks5://127.0.0.1:1080' })
+                                : field('httpProxy', T.httpProxy, T.httpProxyHint, { placeholder: 'http://127.0.0.1:7890' }),
+                              lead(T.proxyCredentialHint),
+                              ...proxyCredentialFields(fields.proxyType === 'socks5' ? 'socks5' : 'http'),
+                            )
+                          : null,
+                      ),
                     ),
-                    fields.networkMode === 'custom'
-                      ? h(
-                          'div',
-                          { style: { display: 'grid', gap: '8px' } },
-                          selectField(
-                            'proxyType',
-                            T.proxyType,
-                            T.proxyTypeHint,
-                            [
-                              { value: 'http', label: T.proxyHttp },
-                              { value: 'socks5', label: T.proxySocks5 },
-                            ],
-                            'http',
-                          ),
-                          fields.proxyType === 'socks5'
-                            ? field('socks5Proxy', T.socks5Proxy, T.socks5ProxyHint, { placeholder: 'socks5://127.0.0.1:1080' })
-                            : field('httpProxy', T.httpProxy, T.httpProxyHint, { placeholder: 'http://127.0.0.1:7890' }),
-                          h('div', { className: 'qw-note' }, T.proxyCredentialHint),
-                          ...proxyCredentialFields(fields.proxyType === 'socks5' ? 'socks5' : 'http'),
-                        )
-                      : null,
-                    h('div', { className: 'qw-note', style: { marginTop: '10px' } }, T.networkSecurity),
-                    toggleField('allowFakeIp', T.allowFakeIp, T.allowFakeIpHint, true),
+                    card(
+                      cardBodyTight(
+                        lead(T.networkSecurity),
+                        toggleField('allowFakeIp', T.allowFakeIp, T.allowFakeIpHint, true),
+                      ),
+                    ),
                   )
                 : null,
 
@@ -1203,43 +1315,51 @@ window.__ModuleLoader__.load({
                     { className: 'qw-form' },
                     // 路径不再上屏：想核对就一键打开目录。
                     detail?.store?.error
-                      ? h('div', { className: 'qw-note qw-error' }, detail.store.error)
+                      ? banner(null, detail.store.error, null, 'error')
                       : null,
                     detail?.store?.available
-                      ? h('div', { className: 'qw-note' }, detail.store.verified ? T.storeSealed : T.storeSealPending)
-                      : null,
-                    detail?.store?.available
-                      ? actionRow(openStoreDir, dirState.busy, dirState.label || T.openStoreDir)
+                      ? card(
+                          cardBody(
+                            lead(detail.store.verified ? T.storeSealed : T.storeSealPending),
+                            actionRow(openStoreDir, dirState.busy, dirState.label || T.openStoreDir),
+                          ),
+                        )
                       : null,
                     // 导入 / 导出：导出单份 .yml，导入后立即热更新。
-                    h('div', { className: 'qw-note' }, T.transferHint),
-                    h(
-                      'div',
-                      { className: 'qw-file-row' },
-                      h(
-                        'button',
-                        { type: 'button', className: 'qw-button', onClick: exportToFiles, disabled: Boolean(transferState.busy) },
-                        transferState.busy && transferState.action === 'export' ? T.exporting : T.exportSettings,
+                    card(
+                      cardBody(
+                        lead(T.transferHint),
+                        h(
+                          'div',
+                          { className: 'qw-file-row' },
+                          h(
+                            'button',
+                            { type: 'button', className: 'qw-button', onClick: exportToFiles, disabled: Boolean(transferState.busy) },
+                            transferState.busy && transferState.action === 'export' ? T.exporting : T.exportSettings,
+                          ),
+                          h(
+                            'button',
+                            { type: 'button', className: 'qw-button', onClick: () => importInput.current?.click(), disabled: Boolean(transferState.busy) },
+                            transferState.busy && transferState.action === 'import' ? T.importing : T.importSettings,
+                          ),
+                          h('input', {
+                            type: 'file',
+                            accept: '.yml,.yaml',
+                            ref: importInput,
+                            onChange: importFromFiles,
+                            style: { display: 'none' },
+                            'aria-hidden': 'true',
+                          }),
+                        ),
+                        transferState.status ? lead(transferState.status) : null,
                       ),
-                      h(
-                        'button',
-                        { type: 'button', className: 'qw-button', onClick: () => importInput.current?.click(), disabled: Boolean(transferState.busy) },
-                        transferState.busy && transferState.action === 'import' ? T.importing : T.importSettings,
-                      ),
-                      h('input', {
-                        type: 'file',
-                        accept: '.yml,.yaml',
-                        ref: importInput,
-                        onChange: importFromFiles,
-                        style: { display: 'none' },
-                        'aria-hidden': 'true',
-                      }),
                     ),
-                    transferState.status ? h('div', { className: 'qw-note' }, transferState.status) : null,
-                    h('div', { className: 'qw-note' }, T.cacheHint),
-                    actionRow(clearCache, cacheState.busy, cacheState.label || T.clearCache),
-                    h('div', { className: 'qw-note' }, T.resetHint),
-                    actionRow(resetSettings, resetState.busy, resetState.label || T.resetSettings, 'qw-button qw-danger'),
+                    card(
+                      cardBody(lead(T.cacheHint), actionRow(clearCache, cacheState.busy, cacheState.label || T.clearCache)),
+                    ),
+                    card(
+                      cardBody(lead(T.resetHint), actionRow(resetSettings, resetState.busy, resetState.label || T.resetSettings, 'qw-button qw-danger')),
+                    ),
                   )
                 : null,
 
@@ -1247,102 +1367,91 @@ window.__ModuleLoader__.load({
                 ? h(
                     'div',
                     { className: 'qw-form' },
-                    h('div', { className: 'qw-head-title' }, T.title, h('span', { className: 'qw-pill' }, PLUGIN_STAGE)),
-                    h('div', { className: 'qw-note' }, T.aboutIntro),
-                    aboutRow(T.aboutVersion, h('span', { className: 'qw-fingerprint' }, PLUGIN_VERSION)),
-                    aboutRow(T.aboutDeveloper, h('span', null, PLUGIN_AUTHOR)),
-                    aboutRow(
-                      T.aboutHome,
-                      h(
-                        'a',
-                        { className: 'qw-link', href: PLUGIN_REPO, target: '_blank', rel: 'noreferrer noopener', title: PLUGIN_REPO },
-                        h(GitHubIcon, { size: 13 }),
-                        'GitHub',
+                    card(
+                      cardBodyTight(
+                        h('div', { className: 'qw-card-head' }, h('h3', { className: 'qw-card-title' }, T.title, h('span', { className: 'qw-pill' }, PLUGIN_STAGE))),
+                        lead(T.aboutIntro),
+                        aboutRow(T.aboutVersion, h('span', { className: 'qw-fingerprint' }, PLUGIN_VERSION)),
+                        aboutRow(T.aboutDeveloper, h('span', null, PLUGIN_AUTHOR)),
+                        aboutRow(
+                          T.aboutHome,
+                          h(
+                            'a',
+                            { className: 'qw-link', href: PLUGIN_REPO, target: '_blank', rel: 'noreferrer noopener', title: PLUGIN_REPO },
+                            h(GitHubIcon, { size: 13 }),
+                            'GitHub',
+                          ),
+                        ),
                       ),
                     ),
                     // 在线升级：只检查、不自动安装；安装请用 DSH 的插件管理器。
-                    h(
-                      'div',
-                      { className: 'qw-note', style: { marginTop: '10px' } },
-                      T.updateHint,
-                      h('br'),
-                      T.updateAuto,
-                    ),
-                    h(
-                      'div',
-                      { className: 'qw-file-row' },
-                      h(
-                        'button',
-                        { type: 'button', className: 'qw-button', onClick: runUpdateCheck, disabled: updateState.busy },
-                        updateState.busy ? T.updateChecking : T.updateCheck,
+                    card(
+                      cardBody(
+                        lead(T.updateHint),
+                        lead(T.updateAuto),
+                        h(
+                          'div',
+                          { className: 'qw-file-row' },
+                          h(
+                            'button',
+                            { type: 'button', className: 'qw-button', onClick: runUpdateCheck, disabled: updateState.busy },
+                            updateState.busy ? T.updateChecking : T.updateCheck,
+                          ),
+                        ),
+                        updateState.result
+                          ? banner(
+                              updateState.result.available ? T.updateAvailable : T.updateCurrent,
+                              [
+                                updateState.result.unreachable ? h('span', { key: 'unreachable' }, T.updateUnreachable) : null,
+                                !updateState.result.unreachable && updateState.result.latestVersion
+                                  ? h('span', { key: 'latest' }, `${T.updateLatest}: ${updateState.result.latestVersion}`)
+                                  : null,
+                                updateState.result.available && safeReleaseUrl(updateState.result.url)
+                                  ? h(
+                                      'a',
+                                      {
+                                        key: 'release',
+                                        className: 'qw-link',
+                                        href: safeReleaseUrl(updateState.result.url),
+                                        target: '_blank',
+                                        rel: 'noreferrer noopener',
+                                      },
+                                      T.updateOpenRelease,
+                                    )
+                                  : null,
+                              ],
+                              null,
+                              updateState.result.available ? 'info' : '',
+                            )
+                          : updateState.error
+                            ? banner(null, `${T.updateFailed}: ${updateState.error}`, null, 'error')
+                            : null,
                       ),
                     ),
-                    updateState.result
-                      ? h(
-                          'div',
-                          {
-                            className: 'qw-note',
-                            style: { marginTop: '4px', display: 'grid', gap: '2px', wordBreak: 'break-all' },
-                          },
-                          h('span', null, updateState.result.available ? T.updateAvailable : T.updateCurrent),
-                          updateState.result.unreachable
-                            ? h('span', null, T.updateUnreachable)
-                            : null,
-                          !updateState.result.unreachable && updateState.result.latestVersion
-                            ? h('span', null, `${T.updateLatest}: ${updateState.result.latestVersion}`)
-                            : null,
-                          updateState.result.available && safeReleaseUrl(updateState.result.url)
-                            ? h(
-                                'a',
-                                {
-                                  className: 'qw-link',
-                                  href: safeReleaseUrl(updateState.result.url),
-                                  target: '_blank',
-                                  rel: 'noreferrer noopener',
-                                },
-                                T.updateOpenRelease,
-                              )
-                            : null,
-                        )
-                      : updateState.error
-                        ? h('div', { className: 'qw-note', style: { marginTop: '4px' } }, `${T.updateFailed}: ${updateState.error}`)
-                        : null,
                     // 归因·和风天气：通用归因在天气小窗右下角，预警归因在预警区末尾；
                     // 此处是归因说明链接与空气质量归因原文。
-                    h('div', { className: 'qw-caption', style: { marginTop: '8px' } }, h('span', null, T.attributionTitle)),
-                    aboutRow(
-                      T.attributionLink,
-                      h(
-                        'a',
-                        {
-                          className: 'qw-link',
-                          href: QWEATHER_ATTRIBUTION_URL,
-                          target: '_blank',
-                          rel: 'noreferrer noopener',
-                          title: QWEATHER_ATTRIBUTION_URL,
-                        },
-                        QWEATHER_ATTRIBUTION_URL.replace('https://', ''),
+                    card(
+                      cardBodyTight(
+                        h('div', { className: 'qw-card-head' }, h('h3', { className: 'qw-card-title' }, T.attributionTitle)),
+                        aboutRow(
+                          T.attributionLink,
+                          h(
+                            'a',
+                            {
+                              className: 'qw-link',
+                              href: QWEATHER_ATTRIBUTION_URL,
+                              target: '_blank',
+                              rel: 'noreferrer noopener',
+                              title: QWEATHER_ATTRIBUTION_URL,
+                            },
+                            QWEATHER_ATTRIBUTION_URL.replace('https://', ''),
+                          ),
+                        ),
+                        attributionNotes.length
+                          ? banner(null, attributionNotes.map((note, index) => h('div', { key: `attr-${index}` }, note)))
+                          : null,
                       ),
                     ),
-                    attributionNotes.length
-                      ? h(
-                          'div',
-                          {
-                            className: 'qw-note',
-                            style: {
-                              marginTop: '4px',
-                              padding: '6px 9px',
-                              border: '1px solid var(--dsw-alias-border-l1)',
-                              borderRadius: '8px',
-                              background: 'var(--dsw-alias-bg-layer-1)',
-                              display: 'grid',
-                              gap: '2px',
-                              wordBreak: 'break-all',
-                            },
-                          },
-                          attributionNotes.map((note, index) => h('div', { key: `attr-${index}` }, note)),
-                        )
-                      : null,
                     // 「仅供参考，以官方发布为准」不在这里重复：右下角通用归因已带它，
                     // 预警口径的官方声明以原文形式放在天气小窗的预警区末尾。
                   )

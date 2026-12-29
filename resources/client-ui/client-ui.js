@@ -129,7 +129,7 @@ window.__ModuleLoader__.load({
                 const WeatherChip = chipMod(runtime, format, icons, styles.CSS, browser)
                 const HistoryWindow = historyMod(runtime, format, browser)
                 const WeatherWindow = weatherMod(runtime, format, icons, browser, meta, transfer)
-                const usage = userMod(runtime)
+                const usage = userMod(runtime, format)
                 const SettingsWindow = settingsMod(runtime, format, icons, browser, meta, transfer, usage)
 
                 const register = () => {

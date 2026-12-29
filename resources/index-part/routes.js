@@ -770,9 +770,9 @@ export function routeHandler(settings, state, store) {
         return sendJson(response, 200, await settingsDetail(state, settings, store))
       }
       if (request.method === 'GET' && pathname === '/qweather/usage') {
-        const snapshot = usageSnapshot(state, settings)
         const stats = await fetchStats24h(state, settings)
-        return sendJson(response, 200, { ...snapshot, stats, reminderThreshold: reminderThreshold(settings) })
+        const snapshot = usageSnapshot(state, settings)
+        return sendJson(response, 200, { ...snapshot, stats, reminderThreshold: reminderThreshold(settings), remind: stats.remind === true })
       }
       if (request.method === 'POST' && pathname === '/qweather/usage/continue') {
         const body = await readJsonBody(request)
