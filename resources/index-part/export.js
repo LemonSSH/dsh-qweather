@@ -1,14 +1,10 @@
-/**
- * dsh-qweather Host 模块：设置导出（单 payload 字段）。
- * 历史版本 / 明文 / 非本格式的文件一律判非法配置，不做兼容回退。
- */
+// 历史版本 / 明文 / 非本格式的文件一律判非法配置，不做兼容回退
 import { randomBytes, createCipheriv, createDecipheriv, timingSafeEqual } from 'node:crypto'
 import { SEP, SEAL_ALGO, decodeLocal, decodeUrl, digestHex, encodeLocal, encodeUrl, isHexDigest } from './primitives.js'
 import { parseStore, stringifyStore } from './store.js'
 import { msg } from './texts.js'
 import { safeErrorText } from './errors.js'
 
-/** 导出格式版本与内置常量编号。 */
 export const EXPORT_FORMAT = 1
 export const EXPORT_BLOB_ID = 'QWX1'
 
@@ -32,7 +28,7 @@ function builtinBlob() {
   return Buffer.from(BLOB_PARTS.join(''), 'hex')
 }
 
-/** 生成导出文件内容：单一 payload 字段。 */
+// 生成导出文件内容：单一 payload 字段
 export function buildExport(raw) {
   const body = `ef: ${EXPORT_FORMAT}\nkid: ${JSON.stringify(EXPORT_BLOB_ID)}\n${stringifyStore(raw, [])}`
   const encoded = encodeLocal(Buffer.from(body, 'utf8'))
@@ -50,10 +46,7 @@ function sameDigest(left, right) {
   return a.length === b.length && b.length > 0 && timingSafeEqual(a, b)
 }
 
-/**
- * 解析导出文件。只接受本格式，其余一律非法配置。
- * @returns {{ data: object|null, error: string|null }}
- */
+// 解析导出文件。只接受本格式，其余一律非法配置
 export function readExport(text) {
   if (typeof text !== 'string' || !text.trim()) return { data: null, error: msg('formatInvalid') }
   if (Buffer.byteLength(text, 'utf8') > MAX_EXPORT_BYTES) return { data: null, error: msg('formatInvalid') }
@@ -94,7 +87,7 @@ export function readExport(text) {
   } catch (error) {
     return { data: null, error: msg('importParseFailed', { reason: safeErrorText(error) }) }
   }
-  // 格式版本与内置常量编号必须完全一致。
+  // 格式版本与内置常量编号必须完全一致
   if (Number(decoded.ef) !== EXPORT_FORMAT || String(decoded.kid ?? '') !== EXPORT_BLOB_ID) {
     return { data: null, error: msg('formatVersion', { version: String(decoded.ef ?? ''), current: String(EXPORT_FORMAT) }) }
   }

@@ -1,7 +1,4 @@
-/**
- * dsh-qweather Host 模块：历史天气独立小窗（client.history.js）的数据。
- * 与工具 history action 共用 /v7/historical/weather 缓存键，避免重复请求。
- */
+// 与工具 history action 共用 /v7/historical/weather 缓存键，避免重复请求
 import { API, DEFAULTS, HISTORY_DAY_CHOICES, isApiGroupEnabled } from './constants.js'
 import { cachedApi } from './request.js'
 import { resolveLocation, placeFromCoordinates, lookupCity } from './location.js'
@@ -28,14 +25,13 @@ export async function buildHistory(state, settings, input = {}) {
   } catch (error) {
     return { ok: false, needsLocation: true, error: error?.message ?? String(error) }
   }
-  // 时光机只接受 LocationID；GPS 坐标反查一次补齐 id。
+  // 时光机只接受 LocationID；GPS 坐标反查一次补齐 id
   let id = String(place?.id ?? '')
   if (!/^\d{4,}$/.test(id) && Number.isFinite(Number(place?.lat)) && Number.isFinite(Number(place?.lon))) {
     try {
       const found = await lookupCity(state, settings, `${Number(place.lon).toFixed(2)},${Number(place.lat).toFixed(2)}`)
       id = String(found[0]?.id ?? '')
     } catch {
-      // 反查失败时返回明确的提示。
     }
   }
   if (!/^\d{4,}$/.test(id)) return { ok: false, error: msg('historyNeedsLocationId') }

@@ -1,13 +1,5 @@
-/**
- * dsh-qweather Web UI 模块：设置窗（shell.overlay，独立于天气小窗）。
- * 九个选项卡按「高频呈现（显示 / 胶囊 / 位置）→ 接入与接口（凭据 / 功能 / 用量）→ 连接与系统（网络 / 维护 / 关于）」排列：
- * 显示 / 胶囊 / 位置 / 凭据 / 功能 / 用量 / 网络 / 维护 / 关于。
- * 自动刷新间隔是天气小窗的自动数据刷新间隔，保留在「显示」页；历史天数并入「功能」页（紧邻历史天气开关）。
- * 保存写回 Host 的独立设置文件，
- * 界面从不接触密钥文本；密钥文件与指纹的状态由 Host 实时复核，本机凭据被清理时在此确认后重置。
- * 非界面通道的配置写入会挂在「待确认」列表里，须在这里人工点允许才生效。
- * 「胶囊」页可逐项开关胶囊上的图标 / 地区 / 温度 / 湿度 / AQI / 预警，并调整最大宽度与字号。
- */
+// 显示 / 胶囊 / 位置 / 凭据 / 功能 / 用量 / 网络 / 维护 / 关于
+// 界面从不接触密钥文本；密钥文件与指纹的状态由 Host 实时复核，本机凭据被清理时在此确认后重置
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
   chunk: 'client.settings.js',
@@ -71,7 +63,7 @@ window.__ModuleLoader__.load({
         usageReminder: 47500,
       }
 
-      /** 「功能」页免费 API 分组，与 Host 的 API_GROUPS 一一对应（基础功能 + 免费扩展）。 */
+      // 「功能」页免费 API 分组，与 Host 的 API_GROUPS 一一对应（基础功能 + 免费扩展）
       const API_GROUP_ROWS = [
         { key: 'apiGeo', label: 'apiGroupApiGeo', required: true },
         { key: 'apiWeather', label: 'apiGroupApiWeather', required: true },
@@ -83,14 +75,14 @@ window.__ModuleLoader__.load({
         { key: 'apiAstronomy', label: 'apiGroupApiAstronomy' },
       ]
 
-      /** 「功能」页付费 API 单独列出，默认关闭。 */
+      // 「功能」页付费 API 单独列出，默认关闭
       const API_PAID_ROWS = [
         { key: 'apiCyclone', label: 'apiGroupApiCyclone', paid: true },
         { key: 'apiOcean', label: 'apiGroupApiOcean', paid: true },
         { key: 'apiSolarRadiation', label: 'apiGroupApiSolarRadiation', paid: true },
       ]
 
-      /** POST 到同源路由并读回 JSON；始终带 JSON 头以满足 Host 的 CSRF 校验。 */
+      // POST 到同源路由并读回 JSON；始终带 JSON 头以满足 Host 的 CSRF 校验
       const postJson = (path, payload) =>
         callJson(path, {
           method: 'POST',
@@ -98,7 +90,6 @@ window.__ModuleLoader__.load({
           body: payload === undefined ? '{}' : JSON.stringify(payload),
         })
 
-      /** 待确认写入的动作标识 → 界面文案。 */
       const GATE_ACTION_LABELS = {
         'settings.save': T.gateActionSave,
         'settings.import': T.gateActionImport,
@@ -109,7 +100,7 @@ window.__ModuleLoader__.load({
         'usage.continue': T.gateActionUsageContinue,
       }
 
-      /** 外链兜底：只接受无用户信息的 https 绝对地址，避免远端升级索引塞入危险协议或伪装域名。 */
+      // 外链兜底：只接受无用户信息的 https 绝对地址，避免远端升级索引塞入危险协议或伪装域名
       const safeReleaseUrl = (value) => {
         try {
           const parsed = new URL(String(value ?? ''))
@@ -123,23 +114,23 @@ window.__ModuleLoader__.load({
         const state = runtime.useStore()
         const windowUi = useWindowChrome()
         const [fields, setFields] = React.useState(null)
-        // 用户每次就地修改表单都会推进 epoch；异步 loadDetail 回来时若 epoch 变了就保留用户编辑，
-        // 避免打开设置时仍在途的详情请求把刚点下的 API 开关覆盖回原值。
+        // 避免打开设置时仍在途的详情请求把刚点下的 API 开关覆盖回原值
         const fieldsEpoch = React.useRef(0)
-        const setFieldsRaw = React.useCallback((updater) => {
-          setFields(updater)
-        }, [])
         const setUserFields = React.useCallback((updater) => {
           fieldsEpoch.current += 1
           setFields(updater)
         }, [])
-        const [choices, setChoices] = React.useState(REFRESH_FALLBACK)
-        const [hourlyChoices, setHourlyChoices] = React.useState([8, 12, 24])
-        const [dailyChoices, setDailyChoices] = React.useState([3, 7])
-        const [chipMaxWidthChoices, setChipMaxWidthChoices] = React.useState([0, 120, 180, 240, 320, 480])
-        const [chipFontSizeChoices, setChipFontSizeChoices] = React.useState([10, 11, 12, 14, 16, 18, 20, 24])
-        const [chipTempModeChoices, setChipTempModeChoices] = React.useState(['today', 'now'])
-        const [ipProviderChoices, setIpProviderChoices] = React.useState(['auto', 'ipinfo', 'ipapi', 'ipapi-co', 'myip'])
+        // 7 组下拉候选项合并为一个状态对象，减少 hook 数量与 loadDetail 的 setState 次数
+        const [optionChoices, setOptionChoices] = React.useState(() => ({
+          choices: REFRESH_FALLBACK,
+          hourlyChoices: [8, 12, 24],
+          dailyChoices: [3, 7],
+          chipMaxWidthChoices: [0, 120, 180, 240, 320, 480],
+          chipFontSizeChoices: [10, 11, 12, 14, 16, 18, 20, 24],
+          chipTempModeChoices: ['today', 'now'],
+          ipProviderChoices: ['auto', 'ipinfo', 'ipapi', 'ipapi-co', 'myip'],
+        }))
+        const { choices, hourlyChoices, dailyChoices, chipMaxWidthChoices, chipFontSizeChoices, chipTempModeChoices, ipProviderChoices } = optionChoices
         const [status, setStatus] = React.useState('')
         const [saving, setSaving] = React.useState(false)
         const [detail, setDetail] = React.useState(null)
@@ -150,13 +141,13 @@ window.__ModuleLoader__.load({
         const [keyBusy, setKeyBusy] = React.useState(false)
         // 原生 confirm 被 webview 拦掉时，就地渲染同一套确认流程：{ message, yes, no }
         const [keyConfirm, setKeyConfirm] = React.useState(null)
-        // 启用付费 API 的就地二次确认：{ label, yes, no }，付费名称在确认文案中加红加粗。
+        // 启用付费 API 的就地二次确认：{ label, yes, no }，付费名称在确认文案中加红加粗
         const [paidConfirm, setPaidConfirm] = React.useState(null)
-        // 待确认的外部写入请求（Agent / 脚本通道发起的），来自 /qweather/gate/pending。
+        // 待确认的外部写入请求（Agent / 脚本通道发起的），来自 /qweather/gate/pending
         const [gateItems, setGateItems] = React.useState([])
-        // 本机凭据重置按钮的二次确认状态。
+        // 本机凭据重置按钮的二次确认状态
         const [keyResetState, setKeyResetState] = React.useState({ busy: false, label: '', armed: false })
-        // 二级菜单展开状态：只控制显示/隐藏，不改变任何设置项自身的样式。
+        // 二级菜单展开状态：只控制显示/隐藏，不改变任何设置项自身的样式
         const [openSub, setOpenSub] = React.useState({})
         const privateInput = React.useRef(null)
         const publicInput = React.useRef(null)
@@ -171,7 +162,7 @@ window.__ModuleLoader__.load({
           try {
             const payload = await callJson('/qweather/settings')
             if (openRef.current && fieldsEpoch.current === epoch) {
-              setFieldsRaw({
+              setFields({
                 ...(payload.fields ?? {}),
                 httpProxyPassword: '',
                 socks5ProxyPassword: '',
@@ -179,39 +170,43 @@ window.__ModuleLoader__.load({
                 socks5ProxyClearPassword: false,
               })
             }
-            // 界面通道凭据：之后的写请求带上它，人工点击不再触发额外门槛。
+            // 界面通道凭据：之后的写请求带上它，人工点击不再触发额外门槛
             setUiToken(payload.uiToken)
             setDetail(payload)
-            if (Array.isArray(payload.refreshChoices) && payload.refreshChoices.length) setChoices(payload.refreshChoices)
-            if (Array.isArray(payload.hourlyChoices) && payload.hourlyChoices.length) setHourlyChoices(payload.hourlyChoices)
-            if (Array.isArray(payload.dailyChoices) && payload.dailyChoices.length) setDailyChoices(payload.dailyChoices)
-            if (Array.isArray(payload.chipMaxWidthChoices) && payload.chipMaxWidthChoices.length) setChipMaxWidthChoices(payload.chipMaxWidthChoices)
-            if (Array.isArray(payload.chipFontSizeChoices) && payload.chipFontSizeChoices.length) setChipFontSizeChoices(payload.chipFontSizeChoices)
-            if (Array.isArray(payload.chipTempModeChoices) && payload.chipTempModeChoices.length) setChipTempModeChoices(payload.chipTempModeChoices)
-            if (Array.isArray(payload.ipProviderChoices) && payload.ipProviderChoices.length) setIpProviderChoices(payload.ipProviderChoices)
+            setOptionChoices((prev) => {
+              const next = {}
+              for (const key of Object.keys(prev)) {
+                const incoming = payload[key === 'choices' ? 'refreshChoices' : key]
+                next[key] = Array.isArray(incoming) && incoming.length ? incoming : prev[key]
+              }
+              return next
+            })
           } catch {
-            if (openRef.current && fieldsEpoch.current === epoch) setFieldsRaw({ ...EMPTY_FIELDS })
-          }
-        }, [setFieldsRaw])
-
-        /** 外部写入的待确认列表：设置窗打开期间每 3 秒轮询一次。 */
-        const pollGate = React.useCallback(async () => {
-          try {
-            const payload = await callJson('/qweather/gate/pending')
-            setGateItems(Array.isArray(payload?.pending) ? payload.pending : [])
-          } catch {
-            // 轮询失败保持上次状态。
+            if (openRef.current && fieldsEpoch.current === epoch) setFields({ ...EMPTY_FIELDS })
           }
         }, [])
 
-        /** 在线升级检查：手动点击只负责发起，结果与自动检查共用 runtime.store.update。 */
+        // 外部写入的待确认列表：设置窗打开期间每 3 秒轮询一次
+        const pollGate = React.useCallback(async () => {
+          try {
+            const payload = await callJson('/qweather/gate/pending')
+            const incoming = Array.isArray(payload?.pending) ? payload.pending : []
+            // 稳态（通常为空）内容不变时复用原数组，避免每 3 秒触发一次设置窗重渲染
+            setGateItems((prev) => {
+              if (prev.length === incoming.length && prev.every((item, i) => item.id === incoming[i].id && item.action === incoming[i].action)) return prev
+              return incoming
+            })
+          } catch {
+          }
+        }, [])
+
+        // 在线升级检查：手动点击只负责发起，结果与自动检查共用 runtime.store.update
         const runUpdateCheck = React.useCallback(() => {
           void checkUpdate()
         }, [checkUpdate])
 
         React.useEffect(() => {
-          // 组件常驻挂载（overlay 关闭只是不渲染），上次的临时提示不会自己消失：
-          // 每次重新打开设置都清掉「保存完毕」等状态与维护页按钮的残留标签。
+          // 组件常驻挂载（overlay 关闭只是不渲染），上次的临时提示不会自己消失：每次重新打开设置都清掉「保存完毕」等状态与维护页按钮的残留标签
           if (open) {
             setStatus('')
             setCacheState({ busy: false, label: '' })
@@ -226,13 +221,12 @@ window.__ModuleLoader__.load({
             loadDetail()
             void pollGate()
           } else {
-            // 关闭时清掉上一轮的字段快照：下次打开先显示「正在加载设置…」，
-            // 不会拿旧值渲染开关，也不给在途详情请求留下覆盖新点击的机会。
-            setFieldsRaw(null)
+            // 关闭时清掉上一轮的字段快照：下次打开先显示「正在加载设置…」，不会拿旧值渲染开关，也不给在途详情请求留下覆盖新点击的机会
+            setFields(null)
           }
         }, [open, loadDetail, pollGate])
 
-        // 设置窗打开期间轮询「待确认的外部写入」。
+        // 设置窗打开期间轮询「待确认的外部写入」
         React.useEffect(() => {
           if (!open) return undefined
           const timer = window.setInterval(() => void pollGate(), 3000)
@@ -251,9 +245,7 @@ window.__ModuleLoader__.load({
           })
         }
 
-        /**
-         * 把选中的文件读成文本：界面只走内容通道，本机绝对路径不进界面、不进请求。
-         */
+        // 把选中的文件读成文本：界面只走内容通道，本机绝对路径不进界面、不进请求
         const readTextFile = (file) =>
           new Promise((resolve, reject) => {
             const reader = new FileReader()
@@ -262,10 +254,7 @@ window.__ModuleLoader__.load({
             reader.readAsText(file)
           })
 
-        /**
-         * 导入密钥：读出密钥文本交给 Host，校验通过后由 Host 落成配置目录里的标准文件。
-         * 私钥文本只在本次请求里出现：不进界面状态、不进设置、不回显。
-         */
+        // 导入密钥：读出密钥文本交给 Host，校验通过后由 Host 落成配置目录里的标准文件
         const importKeyFile = (kind) => async (event) => {
           const file = event.target.files?.[0]
           event.target.value = ''
@@ -292,10 +281,7 @@ window.__ModuleLoader__.load({
           }
         }
 
-        /**
-         * 一键生成密钥对：Host 把密钥按标准文件名写进配置目录、登记公钥指纹，
-         * 并把公钥复制一份 .txt 到桌面方便上传控制台。已有记录时先确认是否覆盖。
-         */
+        // 并把公钥复制一份 .txt 到桌面方便上传控制台。已有记录时先确认是否覆盖
         const generateKeypair = async () => {
           const run = async (overwrite) => {
             setKeyBusy(true)
@@ -350,7 +336,7 @@ window.__ModuleLoader__.load({
           })
         }
 
-        /** 待确认写入的人工裁决：允许 / 拒绝都只影响这一条一次性凭据。 */
+        // 待确认写入的人工裁决：允许 / 拒绝都只影响这一条一次性凭据
         const gateDecide = async (id, accept) => {
           try {
             await postJson('/qweather/gate/confirm', { id, accept })
@@ -360,7 +346,7 @@ window.__ModuleLoader__.load({
           }
         }
 
-        /** 本机凭据被清理后的重置：二次确认后删除本机密钥条目并恢复出厂设置。 */
+        // 本机凭据被清理后的重置：二次确认后删除本机密钥条目并恢复出厂设置
         const resetLocalCreds = async () => {
           if (!keyResetState.armed) {
             setKeyResetState({ busy: false, label: T.storeKeyResetConfirm, armed: true })
@@ -383,7 +369,6 @@ window.__ModuleLoader__.load({
           }
         }
 
-        /** 需要浏览器确认的写入结果统一提示。 */
         const noteBrowserConfirm = (result) => {
           setStatus(T.browserConfirmPending)
           void pollGate()
@@ -392,7 +377,7 @@ window.__ModuleLoader__.load({
 
         const save = async () => {
           if (!fields) return
-          // 必填表只在保存时组装（曾用字段名 + 当前文案），不再占用每次渲染。
+          // 必填表只在保存时组装（曾用字段名 + 当前文案），不再占用每次渲染
           const requiredFields = [
             ['apiHost', T.apiHost],
             ['projectId', T.projectId],
@@ -402,7 +387,7 @@ window.__ModuleLoader__.load({
           const missing = requiredFields
             .filter(([name]) => !String(fields[name] ?? '').trim())
             .map(([, label]) => label)
-          // 私钥同样是必填：看 Host 实时回报的目录状态（导入或生成后即可通过）。
+          // 私钥同样是必填：看 Host 实时回报的目录状态（导入或生成后即可通过）
           if (!detail?.hasPrivateKey && !String(fields.publicKeyFingerprint ?? detail?.publicKeyFingerprint ?? '').trim()) missing.push(T.privateKey)
           if (missing.length) {
             setStatus(`${T.requiredMissing}：${missing.join('、')}`)
@@ -412,7 +397,7 @@ window.__ModuleLoader__.load({
           setStatus(T.saving)
           try {
             const payload = { ...fields }
-            // 代理密码只在本次新填或明确点「清除」时提交，留空表示保持已保存的密码不变。
+            // 代理密码只在本次新填或明确点「清除」时提交，留空表示保持已保存的密码不变
             for (const kind of ['http', 'socks5']) {
               const passKey = `${kind}ProxyPassword`
               const clearKey = `${kind}ProxyClearPassword`
@@ -426,7 +411,7 @@ window.__ModuleLoader__.load({
               setStatus(T.saved)
               await delay(1600)
               await refresh()
-              // 保存成功直接回到天气小窗，不用再手动关设置。
+              // 保存成功直接回到天气小窗，不用再手动关设置
               setSettingsOpen(false)
               setWeatherOpen(true)
             } else if (result.needsBrowserConfirm) {
@@ -457,7 +442,7 @@ window.__ModuleLoader__.load({
           window.setTimeout(() => setCacheState({ busy: false, label: '' }), 2500)
         }
 
-        /** 在系统文件管理器里打开设置目录：界面不再显示文件路径，要看细节就直接进目录。 */
+        // 在系统文件管理器里打开设置目录：界面不再显示文件路径，要看细节就直接进目录
         const openStoreDir = async () => {
           setDirState({ busy: true, label: T.openingDir })
           try {
@@ -471,7 +456,7 @@ window.__ModuleLoader__.load({
 
         const resetSettings = async () => {
           if (!resetState.armed) {
-            // 第一次点击只变成确认提示，4 秒内再点一次才真的重置。
+            // 第一次点击只变成确认提示，4 秒内再点一次才真的重置
             setResetState({ busy: false, label: T.resetConfirm, armed: true })
             window.setTimeout(() => setResetState((current) => (current.armed ? { busy: false, label: '', armed: false } : current)), 4000)
             return
@@ -492,9 +477,9 @@ window.__ModuleLoader__.load({
           }
         }
 
-        /** 导入设置：选中导出 .yml，未通过来源校验时需二次确认，Host 校验后写回并热更新。 */
+        // 导入设置：选中导出 .yml，未通过来源校验时需二次确认，Host 校验后写回并热更新
         const importFromFiles = async (event) => {
-          // 先把 FileList 拷成数组再清空 input：直接清空可能让 live 的 FileList 一起变空。
+          // 先把 FileList 拷成数组再清空 input：直接清空可能让 live 的 FileList 一起变空
           const files = Array.from(event.target.files ?? [])
           event.target.value = ''
           if (!files.length) return
@@ -511,7 +496,6 @@ window.__ModuleLoader__.load({
           })
         }
 
-        /** 导出设置：下载单份 .yml。 */
         const exportToFiles = async () => {
           setTransferState({ busy: true, action: 'export', status: T.exporting })
           const result = await exportSettingsFile()
@@ -522,12 +506,12 @@ window.__ModuleLoader__.load({
           })
         }
 
-        /** 统一卡片分区：每张卡片用 1px 边框与分层底色把相关设置归组。 */
+        // 统一卡片分区：每张卡片用 1px 边框与分层底色把相关设置归组
         const card = (...children) => h('div', { className: 'qw-card' }, ...children)
         const cardBody = (...children) => h('div', { className: 'qw-card-body' }, ...children)
         const cardBodyTight = (...children) => h('div', { className: 'qw-card-body qw-card-body--tight' }, ...children)
         const lead = (text) => h('div', { className: 'qw-card-lead' }, text)
-        /** 卡片标题 + 说明：与 settingRow 的标题/说明保持一致的 3px 间距和字号。 */
+        // 卡片标题 + 说明：与 settingRow 的标题/说明保持一致的 3px 间距和字号
         const cardIntro = (title, ...hints) =>
           h(
             'div',
@@ -540,7 +524,7 @@ window.__ModuleLoader__.load({
         const cardHead = (title, end = null) =>
           h('div', { className: 'qw-card-head' }, h('span', { className: 'qw-card-title' }, title), end)
 
-        /** 统一设置行：左标签(+说明)，右侧控件；before 用于二级菜单展开箭头。 */
+        // 统一设置行：左标签(+说明)，右侧控件；before 用于二级菜单展开箭头
         const settingRow = (label, hint, end, options = {}) =>
           h(
             'div',
@@ -559,7 +543,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'qw-setting-end' }, end),
           )
 
-        /** 统一提示条：用于外部写入确认、凭据重置、付费 API 二次确认等。 */
+        // 统一提示条：用于外部写入确认、凭据重置、付费 API 二次确认等
         const banner = (title, body, actions = null, tone = '') =>
           h(
             'div',
@@ -590,7 +574,7 @@ window.__ModuleLoader__.load({
             hint ? h('span', { className: 'qw-field-hint' }, hint) : null,
           )
 
-        /** 下拉字段：options 为 [{ value, label }]，fallback 用于字段为空时的显示值。 */
+        // 下拉字段：options 为 [{ value, label }]，fallback 用于字段为空时的显示值
         const selectField = (name, label, hint, options, fallback) =>
           h(
             'label',
@@ -604,11 +588,23 @@ window.__ModuleLoader__.load({
             hint ? h('span', { className: 'qw-field-hint' }, hint) : null,
           )
 
-        /**
-         * 布尔开关行：左标签(+说明)，右侧 qw-switch；defaultOn 决定字段缺失时的状态。
-         * sub 传入 { key, label, content } 时在设置项左侧加下拉箭头，点击展开对应的二级设置，
-         * 不再单独占一行；父开关关闭时箭头与二级设置一并隐藏，保存值不变。
-         */
+        // 两处布尔开关行共用的 qw-switch 按钮构造
+        const switchButton = (on, label, onClick) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'qw-switch',
+              role: 'switch',
+              'aria-checked': on,
+              'aria-label': label,
+              'data-on': on ? 'true' : 'false',
+              onClick,
+            },
+            h('i'),
+          )
+
+        // 布尔开关行：左标签(+说明)，右侧 qw-switch；defaultOn 决定字段缺失时的状态
         const toggleField = (name, label, hint, defaultOn = true, sub = null) => {
           const isOn = (current) => (current?.[name] === undefined ? defaultOn : current[name] !== false)
           const on = isOn(fields)
@@ -620,19 +616,7 @@ window.__ModuleLoader__.load({
             settingRow(
               label,
               hint,
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'qw-switch',
-                  role: 'switch',
-                  'aria-checked': on,
-                  'aria-label': label,
-                  'data-on': on ? 'true' : 'false',
-                  onClick: () => setUserFields((current) => ({ ...(current ?? {}), [name]: !isOn(current) })),
-                },
-                h('i'),
-              ),
+              switchButton(on, label, () => setUserFields((current) => ({ ...(current ?? {}), [name]: !isOn(current) }))),
               {
                 before: sub && on
                   ? h(
@@ -655,7 +639,7 @@ window.__ModuleLoader__.load({
           )
         }
 
-        /** 付费 API 开关：开启时先就地二次确认，关闭直接生效。 */
+        // 付费 API 开关：开启时先就地二次确认，关闭直接生效
         const paidToggleField = (group) => {
           const name = group.key
           const label = T[group.label]
@@ -667,40 +651,28 @@ window.__ModuleLoader__.load({
               h('span', { className: 'qw-paid' }, T.apiGroupPaidInline),
               T.apiGroupPaidHintTail,
             ],
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'qw-switch',
-                role: 'switch',
-                'aria-checked': on,
-                'aria-label': label,
-                'data-on': on ? 'true' : 'false',
-                onClick: () => {
-                  if (on) {
-                    setUserFields((current) => ({ ...(current ?? {}), [name]: false }))
-                    return
-                  }
-                  setPaidConfirm({
-                    label,
-                    yes: () => {
-                      setPaidConfirm(null)
-                      setUserFields((current) => ({ ...(current ?? {}), [name]: true }))
-                    },
-                    no: () => {
-                      setPaidConfirm(null)
-                      setStatus(T.paidApiCancelled)
-                    },
-                  })
+            switchButton(on, label, () => {
+              if (on) {
+                setUserFields((current) => ({ ...(current ?? {}), [name]: false }))
+                return
+              }
+              setPaidConfirm({
+                label,
+                yes: () => {
+                  setPaidConfirm(null)
+                  setUserFields((current) => ({ ...(current ?? {}), [name]: true }))
                 },
-              },
-              h('i'),
-            ),
+                no: () => {
+                  setPaidConfirm(null)
+                  setStatus(T.paidApiCancelled)
+                },
+              })
+            }),
             { key: name },
           )
         }
 
-        /** 凭据页隐藏的密钥文件输入：私钥 / 公钥只差 ref 与 onChange。 */
+        // 凭据页隐藏的密钥文件输入：私钥 / 公钥只差 ref 与 onChange
         const keyFileInput = (ref, onChange) =>
           h('input', {
             type: 'file',
@@ -711,7 +683,7 @@ window.__ModuleLoader__.load({
             'aria-hidden': 'true',
           })
 
-        /** 某一种代理（http / socks5）独立的用户名与密码输入框；密码不回显，留空表示保持不变。 */
+        // 某一种代理（http / socks5）独立的用户名与密码输入框；密码不回显，留空表示保持不变
         const proxyCredentialFields = (kind) => {
           const userKey = `${kind}ProxyUsername`
           const passKey = `${kind}ProxyPassword`
@@ -767,11 +739,10 @@ window.__ModuleLoader__.load({
             label,
           )
 
-        /** 关于页一行：左标签右内容。 */
         const aboutRow = (label, value) =>
           settingRow(label, null, value, { key: label })
 
-        /** 维护页单按钮行：打开目录 / 清缓存 / 重置。 */
+        // 维护页单按钮行：打开目录 / 清缓存 / 重置
         const actionRow = (onClick, disabled, label, className = 'qw-button') =>
           h(
             'div',
@@ -779,7 +750,7 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className, onClick, disabled: Boolean(disabled) }, label),
           )
 
-        // 密钥不进配置也不进界面状态：文件与指纹的存在性由 Host 按目录约定实时探测。
+        // 密钥不进配置也不进界面状态：文件与指纹的存在性由 Host 按目录约定实时探测
         const hasKeySource = Boolean(detail?.hasPrivateKey)
         const hasPublicFile = Boolean(detail?.hasPublicKey)
         const keyStatus = hasKeySource ? T.keyImported : T.keyNotImported
@@ -787,8 +758,7 @@ window.__ModuleLoader__.load({
         const keyPair = detail?.keyPair ?? 'unknown'
         const showPair = keyPair !== 'unknown'
 
-        // 「归因·和风天气」区块的接口归因原文：只留空气质量接口的 attributions 原样去重，
-        // 预警归因随预警数据展示在天气小窗预警区末尾；规范链接不再重复列出。
+        // 预警归因随预警数据展示在天气小窗预警区末尾；规范链接不再重复列出
         const attributionNotes = [
           ...new Set(Array.isArray(state.data?.airSources) ? state.data.airSources : []),
         ].filter((note) => String(note) !== QWEATHER_ATTRIBUTION_URL)
@@ -803,7 +773,7 @@ window.__ModuleLoader__.load({
             boxRef: windowUi.boxRef,
             grip: windowUi.renderGrip(T.resize ?? 'Resize'),
             scroll: false,
-            // 所有设置页统一保留底部条；维护页与关于页不显示保存按钮。
+            // 所有设置页统一保留底部条；维护页与关于页不显示保存按钮
             footer: h(
               'div',
               { className: 'qw-window-footer' },
@@ -874,7 +844,7 @@ window.__ModuleLoader__.load({
               { className: 'qw-tab-panel' },
               !fields ? h('div', { className: 'qw-note' }, T.loadingSettings) : null,
 
-              // 外部通道（脚本 / Agent）发起的配置写入：必须在界面里逐条人工点确认。
+              // 外部通道（脚本 / Agent）发起的配置写入：必须在界面里逐条人工点确认
               gateItems.length
                 ? h(
                     'div',
@@ -896,7 +866,7 @@ window.__ModuleLoader__.load({
                   )
                 : null,
 
-              // 本机凭据被清理 / 换了系统用户：读取已被 fail-closed，只能人工重置。
+              // 本机凭据被清理 / 换了系统用户：读取已被 fail-closed，只能人工重置
               detail?.store?.needsKeyReset
                 ? h(
                     'div',
@@ -933,7 +903,7 @@ window.__ModuleLoader__.load({
                           ],
                           'auto',
                         ),
-                        // 天气小窗的自动数据刷新间隔，属于小窗展示与更新行为。
+                        // 天气小窗的自动数据刷新间隔，属于小窗展示与更新行为
                         selectField(
                           'refreshMinutes',
                           T.refreshInterval,
@@ -996,7 +966,7 @@ window.__ModuleLoader__.load({
                         lead(T.chipHint),
                         toggleField('chipIcon', T.chipIcon, T.chipIconHint),
                         toggleField('chipPlace', T.chipPlace, T.chipPlaceHint),
-                        // 温度显示方式是「温度」开关的二级设置，由左侧下拉箭头展开。
+                        // 温度显示方式是「温度」开关的二级设置，由左侧下拉箭头展开
                         toggleField('chipTemp', T.chipTemp, T.chipTempHint, true, {
                           key: 'chipTempMode',
                           label: T.chipTempMore,
@@ -1220,7 +1190,7 @@ window.__ModuleLoader__.load({
                                 T[group.label],
                                 T.apiGroupOptionalHint,
                                 true,
-                                // 历史天气天数是「历史天气」API 开关的二级设置，由左侧下拉箭头展开。
+                                // 历史天气天数是「历史天气」API 开关的二级设置，由左侧下拉箭头展开
                                 group.key === 'apiHistory'
                                   ? {
                                       key: 'historyDays',
@@ -1322,7 +1292,6 @@ window.__ModuleLoader__.load({
                 ? h(
                     'div',
                     { className: 'qw-form' },
-                    // 路径不再上屏：想核对就一键打开目录。
                     detail?.store?.error
                       ? banner(null, detail.store.error, null, 'error')
                       : null,
@@ -1337,7 +1306,7 @@ window.__ModuleLoader__.load({
                           ),
                         )
                       : null,
-                    // 导入 / 导出：导出单份 .yml，导入后立即热更新。
+                    // 导入 / 导出：导出单份 .yml，导入后立即热更新
                     card(
                       cardBody(
                         cardIntro(T.transferTitle, T.transferHint),
@@ -1411,7 +1380,7 @@ window.__ModuleLoader__.load({
                         ),
                       ),
                     ),
-                    // 在线升级：只检查、不自动安装；安装请用 DSH 的插件管理器。
+                    // 在线升级：只检查、不自动安装；安装请用 DSH 的插件管理器
                     card(
                       cardBody(
                         cardIntro(T.updateTitle, T.updateHint, T.updateAuto),
@@ -1454,8 +1423,8 @@ window.__ModuleLoader__.load({
                             : null,
                       ),
                     ),
-                    // 归因·和风天气：通用归因在天气小窗右下角，预警归因在预警区末尾；
-                    // 此处是归因说明链接与空气质量归因原文。
+                    // 归因·和风天气：通用归因在天气小窗右下角，预警归因在预警区末尾
+                    // 此处是归因说明链接与空气质量归因原文
                     card(
                       cardBodyTight(
                         cardIntro(T.attributionTitle),
@@ -1478,8 +1447,7 @@ window.__ModuleLoader__.load({
                           : null,
                       ),
                     ),
-                    // 「仅供参考，以官方发布为准」不在这里重复：右下角通用归因已带它，
-                    // 预警口径的官方声明以原文形式放在天气小窗的预警区末尾。
+                    // 预警口径的官方声明以原文形式放在天气小窗的预警区末尾
                   )
                 : null,
             ),

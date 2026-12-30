@@ -1,9 +1,4 @@
-/**
- * dsh-qweather Web UI 模块：天气小窗（shell.overlay）。
- * 尽量展示接口能取到的全部数据：实况指标、今日天文、逐小时、多日预报、
- * 空气质量与全部污染物、紫外线分级、预警全文；预警区末尾是预警接口归因原文，
- * 右下角是通用归因；标题行紧跟定位图钉的是刷新按钮（请求期间图标旋转）与历史天气按钮。
- */
+// 右下角是通用归因；标题行紧跟定位图钉的是刷新按钮（请求期间图标旋转）与历史天气按钮
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
   chunk: 'client.weather.js',
@@ -32,14 +27,13 @@ window.__ModuleLoader__.load({
       } = format
       const { QWEATHER_HOME_URL, QWEATHER_ATTRIBUTION_URL, delay } = meta
 
-      // 以下辅助只捕获装配期的稳定引用，提到组件外建一次，
-      // 免得小窗每次重渲染（每次 store 通知都会）重新分配这些闭包。
+      // 以下辅助只捕获装配期的稳定引用，提到组件外建一次，免得小窗每次重渲染（每次 store 通知都会）重新分配这些闭包
       const isParticle = (item) => /^pm/i.test(String(item?.code ?? item?.name ?? ''))
 
       const cell = (label, value, key) =>
         h('div', { className: 'qw-cell', key: key ?? label }, h('span', null, label), h('b', null, value))
 
-      /** 一行胶囊：标签 + 值（+ 可选备注），替代成片的 qw-poll 手工拼装。 */
+      // 一行胶囊：标签 + 值（+ 可选备注），替代成片的 qw-poll 手工拼装
       const poll = (label, value, note) =>
         h(
           'span',
@@ -49,18 +43,18 @@ window.__ModuleLoader__.load({
           note ? h('span', { className: 'qw-muted' }, note) : null,
         )
 
-      /** 统一的小窗分区：标题行 + 内容；标题文案由调用方给出。 */
+      // 统一的小窗分区：标题行 + 内容；标题文案由调用方给出
       const section = (title, ...body) =>
         h('div', null, h('div', { className: 'qw-caption' }, h('span', null, title)), ...body)
 
-      /** 提示区的平铺操作条：无上边框，内部按钮自行换行。 */
+      // 提示区的平铺操作条：无上边框，内部按钮自行换行
       const flatActions = (...children) =>
         h('div', { className: 'qw-actions', style: { borderTop: 'none', paddingTop: 0 } }, ...children)
 
-      /** 风向 + 风力：风级后缀随语言变化，读取的是装配后的最新文案字典。 */
+      // 风向 + 风力：风级后缀随语言变化，读取的是装配后的最新文案字典
       const windText = (wind, scale) => `${wind ?? '–'}${scale ? `${scale}${T.windScaleSuffix ?? ''}` : ''}`
 
-      /** 降水显示：有量先报量、再报概率；都没有时明确写「无降水」，不再用 0 mm 或湿度冒充。 */
+      // 降水显示：有量先报量、再报概率；都没有时明确写「无降水」，不再用 0 mm 或湿度冒充
       const precipText = (amount, pop, type) => {
         const value = Number(amount)
         const chance = Number(pop)
@@ -74,13 +68,13 @@ window.__ModuleLoader__.load({
         return parts.join(' · ')
       }
 
-      /** 多日列表里的降水项：有数据带上「降水」标签，无数据直接显示「无降水」。 */
+      // 多日列表里的降水项：有数据带上「降水」标签，无数据直接显示「无降水」
       const precipCell = (amount, pop) => {
         const text = precipText(amount, pop)
         return text === (T.noPrecip ?? 'No precipitation') ? text : `${T.precip} ${text}`
       }
 
-      /** 预警卡片精简：默认只显示标题 + 等级色，长文本折叠在「详情」里，避免多条预警时刷屏。 */
+      // 预警卡片精简：默认只显示标题 + 等级色，长文本折叠在「详情」里，避免多条预警时刷屏
       const alertCard = (alert, index, tz) => {
         const meta = [alert.event, alert.severity, alert.sender].filter(Boolean).join(' · ')
         const detailRows = [
@@ -92,7 +86,7 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'qw-alert', key: `${alert.headline}-${index}`, style: { borderLeftColor: alertStyle(alert.color).color } },
           h('div', null, alert.headline),
-          // 时间行放在卡片可见区（不放进折叠详情），确保 yyyy-mm-dd hh:mm:ss (UTC±h:mm) 格式直接可见。
+          // 时间行放在卡片可见区（不放进折叠详情），确保 yyyy-mm-dd hh:mm:ss (UTC±h:mm) 格式直接可见
           alert.effective || alert.expire
             ? h('div', { className: 'qw-note' }, `${alertTime(alert.effective, tz)} → ${alertTime(alert.expire, tz)}`)
             : null,
@@ -116,7 +110,7 @@ window.__ModuleLoader__.load({
           await refresh()
           patch({ detectedDismissed: true })
         } catch {
-          // 保存失败时保留提示，用户可以再点一次。
+          // 保存失败时保留提示，用户可以再点一次
         }
       }
 
@@ -125,7 +119,7 @@ window.__ModuleLoader__.load({
         const windowUi = useWindowChrome()
         const [transferState, setTransferState] = React.useState({ busy: false, status: '' })
         const importInput = React.useRef(null)
-        // 组件常驻挂载：每次重新打开小窗清掉上一次导入的临时提示。
+        // 组件常驻挂载：每次重新打开小窗清掉上一次导入的临时提示
         React.useEffect(() => {
           if (state.weatherOpen) setTransferState({ busy: false, status: '' })
         }, [state.weatherOpen])
@@ -133,15 +127,14 @@ window.__ModuleLoader__.load({
 
         const data = state.data
         const ready = data?.ok === true
-        // 随摘要下发的 API 分组开关：关闭的扩展 API 对应区块整块隐藏，不显示旧数据。
+        // 随摘要下发的 API 分组开关：关闭的扩展 API 对应区块整块隐藏，不显示旧数据
         const api = data?.apiEnabled ?? {}
         const can = (key) => api[key] !== false
         const current = data?.current ?? null
         const today = data?.today ?? null
         const air = data?.air ?? null
         const alerts = Array.isArray(data?.alerts) ? data.alerts : []
-        // 预警归因原文（含「国家预警信息发布中心」这类来源声明）：接口要求随预警数据原样展示，
-        // 因此放在预警区末尾；与规范链接重复的那条不再出现，空气质量归因仍在「关于」页。
+        // 因此放在预警区末尾；与规范链接重复的那条不再出现，空气质量归因仍在「关于」页
         const alertNotes = [...new Set(Array.isArray(data?.alertSources) ? data.alertSources : [])].filter(
           (note) => String(note) !== QWEATHER_ATTRIBUTION_URL,
         )
@@ -155,12 +148,12 @@ window.__ModuleLoader__.load({
         const uvValues = hourly.map((hour) => Number(hour.uv)).filter((value) => Number.isFinite(value))
         const maxHourlyUv = uvValues.length ? Math.max(...uvValues) : null
         const needsSetup = Boolean(data) && (data.configured !== true || (Array.isArray(data.missing) && data.missing.length > 0))
-        // 首次使用（还没有任何凭据）：界面只留「设置」与「导入设置」两个入口。
+        // 首次使用（还没有任何凭据）：界面只留「设置」与「导入设置」两个入口
         const firstRun = Boolean(data) && data.configured === false
 
-        /** 首次使用 / 维护页共用：选中导出 .yml 交给 Host 校验恢复；旧格式文件一律拒收。 */
+        // 首次使用 / 维护页共用：选中导出 .yml 交给 Host 校验恢复；旧格式文件一律拒收
         const runImport = async (event) => {
-          // 先把 FileList 拷成数组再清空 input：直接清空可能让 live 的 FileList 一起变空。
+          // 先把 FileList 拷成数组再清空 input：直接清空可能让 live 的 FileList 一起变空
           const files = Array.from(event.target.files ?? [])
           event.target.value = ''
           if (!files.length) return
@@ -173,7 +166,7 @@ window.__ModuleLoader__.load({
         const particles = pollutants.filter(isParticle)
         const gases = pollutants.filter((item) => !isParticle(item))
 
-        // 定位与手动位置的比较：超过阈值才提示用户选择。
+        // 定位与手动位置的比较：超过阈值才提示用户选择
         const detectedPlace = state.detected.status === 'ok' ? state.detected.place : null
         const configuredPlace = data?.configured === true ? data?.place ?? null : null
         const gapKm = detectedPlace && configuredPlace ? distanceKm(detectedPlace, configuredPlace) : null
@@ -216,10 +209,7 @@ window.__ModuleLoader__.load({
                       h(PinIcon, { size: 12 }),
                     )
                   : null,
-                // 刷新按钮：由底部操作条移到标题行、紧跟定位图钉。请求进行中 data-pending 让图标转圈，
-                // 请求结束（store.pending 落回 false）后属性消失，图标恢复静止显示。
-                // 手动点击带 force=1：Host 重建摘要，updatedAt（副标题的「更新于」）随之推进。
-                // 首次使用还没凭据，刷新没有意义：整个按钮不出现。
+                // 首次使用还没凭据，刷新没有意义：整个按钮不出现
                 firstRun
                   ? null
                   : h(
@@ -235,7 +225,7 @@ window.__ModuleLoader__.load({
                       },
                       h(RefreshIcon, { size: 14 }),
                     ),
-                // 历史天气按钮：紧跟刷新图标后方，单开历史天气小窗（apiHistory 关闭时不出现）。
+                // 历史天气按钮：紧跟刷新图标后方，单开历史天气小窗（apiHistory 关闭时不出现）
                 !firstRun && can('apiHistory')
                   ? h(
                       'button',
@@ -429,7 +419,7 @@ window.__ModuleLoader__.load({
                   'div',
                   { className: 'qw-hours' },
                   [
-                    // 前置「现在」列：用实况数据锚定时间线，随后的列为逐小时预报。
+                    // 前置「现在」列：用实况数据锚定时间线，随后的列为逐小时预报
                     ready && current
                       ? {
                           now: true,
@@ -465,8 +455,7 @@ window.__ModuleLoader__.load({
               )
             : null,
 
-          // 分钟级降水：未来 2 小时每 5 分钟一柱，高度按该时段最大降水量归一化；
-          // 仅当 apiMinutely 开启且未来两小时确有降水时展示柱状图。
+          // 仅当 apiMinutely 开启且未来两小时确有降水时展示柱状图
           ready && can('apiMinutely') && minutelyItems.length && maxMinutelyPrecip > 0
             ? section(
                 T.minutely,
@@ -510,8 +499,7 @@ window.__ModuleLoader__.load({
                       {
                         className: 'qw-day',
                         key: `${day.date}-${index}`,
-                        // 次要信息（日出日落 / 月升月落 / 月相）收进悬停提示，行内只留高频项；
-                        // 天文扩展 API 关闭时不显示这些字段。
+                        // 次要信息（日出日落 / 月升月落 / 月相）收进悬停提示，行内只留高频项
                         title: can('apiAstronomy')
                           ? `${day.date} · ${T.sunrise} ${day.sunrise ?? '–'} · ${T.sunset} ${day.sunset ?? '–'} · ${T.moonrise} ${day.moonrise ?? '–'} · ${T.moonset} ${day.moonset ?? '–'} · ${T.moon} ${day.moonPhase ?? '–'}`
                           : day.date,
@@ -573,7 +561,7 @@ window.__ModuleLoader__.load({
                   ? h(
                       'div',
                       { style: { marginTop: '6px' } },
-                      // 颗粒物（PM2.5 / PM10）与气体污染物分两行显示。
+                      // 颗粒物（PM2.5 / PM10）与气体污染物分两行显示
                       [particles, gases].map((group, groupIndex) =>
                         group.length
                           ? h(
@@ -593,11 +581,11 @@ window.__ModuleLoader__.load({
                       ),
                     )
                   : null,
-                // 接口归因原文集中在「设置 → 关于」页的「归因·和风天气」区块；通用归因见窗口右下角。
+                // 接口归因原文集中在「设置 → 关于」页的「归因·和风天气」区块；通用归因见窗口右下角
               )
             : null,
 
-          // 生活指数：今天全部类型（type=0），点击名称展开说明；仅随 apiIndices 开关展示。
+          // 生活指数：今天全部类型（type=0），点击名称展开说明；仅随 apiIndices 开关展示
           ready && can('apiIndices')
             ? section(
                 T.indices,
@@ -644,7 +632,6 @@ window.__ModuleLoader__.load({
           ready && today && can('apiAstronomy')
             ? section(
                 T.sunMoon,
-                // 太阳一行：日出 → 正午 → 日落
                 h(
                   'div',
                   { className: 'qw-polls' },
@@ -652,7 +639,6 @@ window.__ModuleLoader__.load({
                   poll(T.noon, today.solarNoon ?? '–'),
                   poll(T.sunset, today.sunset ?? '–'),
                 ),
-                // 月亮一行：月升 → 月落 → 月相
                 h(
                   'div',
                   { className: 'qw-polls', style: { marginTop: '6px' } },
@@ -671,7 +657,7 @@ window.__ModuleLoader__.load({
                   'div',
                   { className: 'qw-caption' },
                   h('span', null, T.alerts),
-                  // 数量只在有预警时显示，措辞为「共 n 条预警」；无预警时保持标题干净。
+                  // 数量只在有预警时显示，措辞为「共 n 条预警」；无预警时保持标题干净
                   alerts.length ? h('span', null, T.alertsCount.replace('{n}', String(alerts.length))) : null,
                 ),
                 alerts.length
@@ -704,9 +690,9 @@ window.__ModuleLoader__.load({
             : h(
                 'div',
                 { className: 'qw-actions' },
-                // 刷新已上移到标题行，这一行只留「设置」与右下角通用归因。
+                // 刷新已上移到标题行，这一行只留「设置」与右下角通用归因
                 h('button', { type: 'button', className: 'qw-button', onClick: () => setSettingsOpen(true) }, T.settings),
-                // 右下角通用归因：预警归因在上方预警区末尾，规范链接与空气质量归因在「关于」页。
+                // 右下角通用归因：预警归因在上方预警区末尾，规范链接与空气质量归因在「关于」页
                 data?.updatedAt
                   ? h(
                       'span',

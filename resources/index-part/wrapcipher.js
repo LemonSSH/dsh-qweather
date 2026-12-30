@@ -1,6 +1,4 @@
-/**
- * dsh-qweather Host 模块：本机侧组合运算（纯代码，无外部依赖）。
- */
+// dsh-qweather Host 模块：本机侧组合运算（纯代码，无外部依赖）
 import { timingSafeEqual } from 'node:crypto'
 
 const TAU = new Uint8Array([
@@ -54,7 +52,7 @@ function linG(t) {
   return (t ^ rotl(t, 13) ^ rotl(t, 23)) >>> 0
 }
 
-// 性能优化：轮函数改为按字节查表，减少逐轮重复计算。
+// 性能优化：轮函数改为按字节查表，减少逐轮重复计算
 const T0 = new Uint32Array(256)
 const T1 = new Uint32Array(256)
 const T2 = new Uint32Array(256)
@@ -125,7 +123,7 @@ function fromInt128(value) {
   return Buffer.from(value.toString(16).padStart(32, '0'), 'hex')
 }
 
-// 性能优化：预计算按字节的查表层，每块只做查表与异或，避免逐位迭代。
+// 性能优化：预计算按字节的查表层，每块只做查表与异或，避免逐位迭代
 function buildTable(h) {
   const shifts = new Array(128)
   let v = h

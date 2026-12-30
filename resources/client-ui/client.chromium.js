@@ -1,10 +1,4 @@
-/**
- * dsh-qweather Web UI 模块：Chromium 内核浏览器专用渲染层。
- *
- * 承载 Chromium 下的浮窗挂载、捕获阶段 pointerdown 窗外关闭、React 合成事件激活，
- * 以及 pointerdown 即 preventDefault 的拖动/缩放行为；通用外壳与尺寸状态来自 client.renderbase.js。
- * Firefox 的对应行为在 client.firefox.js。
- */
+// dsh-qweather Web UI 模块：Chromium 内核浏览器专用渲染层
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
   chunk: 'client.chromium.js',
@@ -16,11 +10,11 @@ window.__ModuleLoader__.load({
       const { patch } = runtime
       const { STYLE, WindowFrame, useWindowRect, clampWindowRect } = base
 
-      /** Chromium 浮窗：捕获阶段 pointerdown 统一 Esc / 点窗外 / 关闭按钮的行为。 */
+      // Chromium 浮窗：捕获阶段 pointerdown 统一 Esc / 点窗外 / 关闭按钮的行为
       function FloatingWindow(props) {
         const localRef = React.useRef(null)
         const boxRef = props.boxRef ?? localRef
-        // 父组件每次渲染都传新闭包，用 ref 取最新回调，effect 就不用反复解绑重绑监听器。
+        // 父组件每次渲染都传新闭包，用 ref 取最新回调，effect 就不用反复解绑重绑监听器
         const closeRef = React.useRef(props.onClose)
         const escapeRef = React.useRef(props.onEscape)
         closeRef.current = props.onClose
@@ -50,18 +44,18 @@ window.__ModuleLoader__.load({
         )
       }
 
-      /** Chromium 下沿用 React 合成事件激活按钮。 */
+      // Chromium 下沿用 React 合成事件激活按钮
       function useActivate(ref, handler) {
         const latest = React.useRef(handler)
         latest.current = handler
         return (event) => latest.current(event)
       }
 
-      /** Chromium 可缩放浮窗：拖标题栏移动，拖右下角把手调整大小，松手记住尺寸。 */
+      // Chromium 可缩放浮窗：拖标题栏移动，拖右下角把手调整大小，松手记住尺寸
       function useWindowChrome() {
         const { boxRef, style, commitRect } = useWindowRect()
 
-        /** mode = 'resize' 拖右下角改尺寸；mode = 'drag' 拖标题栏移动窗口。 */
+        // mode = 'resize' 拖右下角改尺寸；mode = 'drag' 拖标题栏移动窗口
         const beginPointer = React.useCallback((event, mode) => {
           if (typeof event.button === 'number' && event.button !== 0) return
           const box = boxRef.current

@@ -1,6 +1,4 @@
-/**
- * dsh-qweather Host 模块：底层工具常量与编解码助手。
- */
+// dsh-qweather Host 模块：底层工具常量与编解码助手
 import { createHash } from 'node:crypto'
 
 const symbol = (codes) => String.fromCharCode(...codes)

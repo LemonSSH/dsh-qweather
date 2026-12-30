@@ -1,15 +1,9 @@
-/**
- * dsh-qweather Web UI 模块：元信息与最小常量。
- * 由入口 client-ui.js 经 require.async 按需加载；包内 chunk，不是 ESM。
- */
+// dsh-qweather Web UI 模块：元信息与最小常量
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
   chunk: 'client.meta.js',
   factory() {
-    /**
-     * 文案全部来自 locale/*.json（与代码分离），由 Host 的 /qweather/locale/<lang> 路由提供。
-     * 加载失败时用这份最小兜底，保证界面不至于空白。
-     */
+    // 文案全部来自 locale/*.json（与代码分离），由 Host 的 /qweather/locale/<lang> 路由提供
     const FALLBACK = {
       title: 'QWeather',
       loading: 'Loading…',
@@ -81,12 +75,7 @@ window.__ModuleLoader__.load({
       updateFailed: 'Update check failed',
     }
 
-    /**
-     * 宿主 locale → 语言码：zh / zh-tw / 其他两位主语言（简体的文件名是 locale/zh-cn.json，
-     * 由 Host 侧 localeFileOf 映射，客户端只说码）。
-     * 与 Host 侧 constants.js 的 normalizeLocaleCode 同一套规则（改一处就要改两处，
-     * test/client-harness.mjs 会拿同一批输入比对两边结果）。
-     */
+    // 宿主 locale → 语言码：zh / zh-tw / 其他两位主语言（简体的文件名是 locale/zh-cn.json，由 Host 侧 localeFileOf 映射，客户端只说码）
     function uiLangOf(id) {
       const raw = String(id ?? '').trim().toLowerCase().replace(/_/g, '-')
       const match = /^([a-z]{2})(?:-([a-z]{2,4}))?/.exec(raw)
@@ -102,16 +91,16 @@ window.__ModuleLoader__.load({
       REFRESH_FALLBACK: [10, 15, 20, 30, 60],
       uiLangOf,
 
-      // 关于页信息：发新版本时改这里（版本号与 package.json 保持一致）。
+      // 关于页信息：发新版本时改这里（版本号与 package.json 保持一致）
       PLUGIN_VERSION: '0.1.15.261228',
-      // 关于页标题旁的发布阶段徽标（Alpha / Beta / 稳定版留空）。
+      // 关于页标题旁的发布阶段徽标（Alpha / Beta / 稳定版留空）
       PLUGIN_STAGE: 'Alpha',
       PLUGIN_AUTHOR: 'LemonSSH',
       PLUGIN_REPO: 'https://github.com/LemonSSH/dsh-qweather',
       QWEATHER_HOME_URL: 'https://www.qweather.com',
       QWEATHER_ATTRIBUTION_URL: 'https://developer.qweather.com/attribution.html',
 
-      /** 保存/重置后稍等再重取，给 Host 端缓存换血留出时间。 */
+      // 保存/重置后稍等再重取，给 Host 端缓存换血留出时间
       delay: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
     }
   },

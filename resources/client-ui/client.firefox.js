@@ -1,15 +1,4 @@
-/**
- * dsh-qweather Web UI 模块：Firefox 内核浏览器专用渲染层。
- *
- * Firefox 下宿主 overlay 层的 pointer-events / inert 与捕获阶段 pointerdown 监听器，
- * 以及「pointerdown 上 preventDefault 会压掉兼容性鼠标事件」的行为，与 Chromium 不同，
- * 会让天气小窗和胶囊出现「点击无反应」。本模块为 Firefox 启用独立渲染路径：
- *   - FirefoxPortal：把浮窗挂到 document.body，避开宿主 overlayLayer / inert 的命中与焦点限制；
- *   - useActivate：在真实 DOM 节点上挂原生 click，绕过 React 合成事件委托链；
- *   - FloatingWindow：冒泡阶段 click + composedPath 判定窗外点击，不在捕获阶段抢先关窗；
- *   - useWindowChrome：拖动/缩放超过位移阈值才 preventDefault，避免吞掉点击。
- * 通用外壳与尺寸状态来自 client.renderbase.js；Chromium 的对应行为在 client.chromium.js。
- */
+// - useWindowChrome：拖动/缩放超过位移阈值才 preventDefault，避免吞掉点击
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
   chunk: 'client.firefox.js',
@@ -18,7 +7,7 @@ window.__ModuleLoader__.load({
     const ReactDOM = require('react-dom')
     const h = React.createElement
 
-    /** Firefox 下浮窗的独立挂载点：脱离宿主 overlayLayer 的 stacking / inert / pointer-events。 */
+    // Firefox 下浮窗的独立挂载点：脱离宿主 overlayLayer 的 stacking / inert / pointer-events
     function FirefoxPortal(props) {
       const [host] = React.useState(() => {
         if (typeof document === 'undefined') return null
@@ -41,7 +30,7 @@ window.__ModuleLoader__.load({
       const { patch } = runtime
       const { STYLE, WindowFrame, useWindowRect, clampWindowRect } = base
 
-      /** Firefox 浮窗：冒泡阶段 click 判定窗外点击，避免捕获阶段 pointerdown 抢先关窗。 */
+      // Firefox 浮窗：冒泡阶段 click 判定窗外点击，避免捕获阶段 pointerdown 抢先关窗
       function FloatingWindow(props) {
         const localRef = React.useRef(null)
         const boxRef = props.boxRef ?? localRef
@@ -50,8 +39,7 @@ window.__ModuleLoader__.load({
         closeRef.current = props.onClose
         escapeRef.current = props.onEscape
         React.useEffect(() => {
-          // React 19 对 click 同步提交并同步刷新 useEffect：打开本窗口的那次原生 click
-          // 仍在冒泡，若立刻武装窗外关闭，新挂载的窗口会被同一次 click 关掉（设置页打不开）。
+          // React 19 对 click 同步提交并同步刷新 useEffect：打开本窗口的那次原生 click仍在冒泡，若立刻武装窗外关闭，新挂载的窗口会被同一次 click 关掉（设置页打不开）
           let armed = false
           const timer = window.setTimeout(() => { armed = true }, 0)
           const onClick = (event) => {
@@ -84,10 +72,7 @@ window.__ModuleLoader__.load({
         return h(FirefoxPortal, null, panel)
       }
 
-      /**
-       * 按钮激活：Firefox 下直接给真实 DOM 挂原生 click 监听器，
-       * 返回 undefined 作为 React 的 onClick（避免同一次点击触发两次）。
-       */
+      // 返回 undefined 作为 React 的 onClick（避免同一次点击触发两次）
       function useActivate(ref, handler) {
         const latest = React.useRef(handler)
         latest.current = handler
@@ -95,7 +80,7 @@ window.__ModuleLoader__.load({
           const node = ref.current
           if (!node) return undefined
           const onClick = (event) => {
-            // 只响应主按钮点击与键盘 Enter/Space（detail === 0）。
+            // 只响应主按钮点击与键盘 Enter/Space（detail === 0）
             if (event.button !== 0 && event.detail !== 0) return
             event.preventDefault()
             event.stopPropagation()
@@ -107,7 +92,7 @@ window.__ModuleLoader__.load({
         return undefined
       }
 
-      /** Firefox 可缩放浮窗：指针移动超过阈值才 preventDefault，避免吞掉按钮点击。 */
+      // Firefox 可缩放浮窗：指针移动超过阈值才 preventDefault，避免吞掉按钮点击
       function useWindowChrome() {
         const { boxRef, style, commitRect } = useWindowRect()
 

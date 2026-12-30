@@ -1,12 +1,4 @@
-/**
- * dsh-qweather Web UI 模块：设置 → 用量（独立分片 client.user.js）。
- *
- * 本月调用次数由和风控制台 GET /metrics/v1/stats 最近 24 小时按小时统计累计得出
- * （不含本机计数，仅计天气和基础服务 API），展示免费额度进度、提醒阈值（默认 47500）、
- * 24 小时接口调用明细，以及达到 50000 次后的暂停 / 继续使用确认（可能产生费用）。
- * 计费周期为自然月，每月 1 日 00:00（本机时间）计数重置。
- * 跨模块依赖由 client-ui.js 装配时注入，本分片不 require 其他分片。
- */
+// 计费周期为自然月，每月 1 日 00:00（本机时间）计数重置
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
   chunk: 'client.user.js',
@@ -18,7 +10,7 @@ window.__ModuleLoader__.load({
       const { T, callJson, writeHeaders } = runtime
       const alertTime = format?.alertTime
 
-      /** 与设置页其他分片统一的卡片 / 行 / 提示块结构。 */
+      // 与设置页其他分片统一的卡片 / 行 / 提示块结构
       const card = (...children) => h('div', { className: 'qw-card' }, ...children)
       const cardBody = (...children) => h('div', { className: 'qw-card-body' }, ...children)
       const lead = (text) => h('div', { className: 'qw-card-lead' }, text)
@@ -31,14 +23,14 @@ window.__ModuleLoader__.load({
           actions ? h('div', { className: 'qw-banner-actions' }, actions) : null,
         )
 
-      /** 用量页时间与天气预警统一口径：yyyy-mm-dd hh:mm:ss (UTC±h:mm)，按定位城市时区显示。 */
+      // 用量页时间与天气预警统一口径：yyyy-mm-dd hh:mm:ss (UTC±h:mm)，按定位城市时区显示
       const displayTime = (iso, tz) => {
         const raw = String(iso ?? '').trim()
         if (!raw) return ''
         return alertTime ? alertTime(raw, tz || '') : raw
       }
 
-      /** 与 Host 的 /qweather/usage 返回结构一致。 */
+      // 与 Host 的 /qweather/usage 返回结构一致
       const EMPTY_USAGE = {
         month: '',
         count: 0,
@@ -60,17 +52,14 @@ window.__ModuleLoader__.load({
         const tz = state.data?.place?.tz || ''
         const [usage, setUsage] = React.useState(EMPTY_USAGE)
         const [loading, setLoading] = React.useState(false)
-        const [refreshing, setRefreshing] = React.useState(false)
         const [busy, setBusy] = React.useState(false)
         const [error, setError] = React.useState('')
         const mounted = React.useRef(true)
         React.useEffect(() => () => { mounted.current = false }, [])
 
-        // 刷新与首次加载共用同一套同步效果：刷新时立即进入忙碌态，成功后一次更新
-        // 月度累计与 24 小时明细，避免进度条和明细来自不同时刻的快照。
+        // 月度累计与 24 小时明细，避免进度条和明细来自不同时刻的快照
         const loadUsage = React.useCallback(async () => {
           setLoading(true)
-          setRefreshing(true)
           try {
             const payload = await callJson('/qweather/usage')
             if (!mounted.current) return
@@ -82,7 +71,6 @@ window.__ModuleLoader__.load({
           } finally {
             if (mounted.current) {
               setLoading(false)
-              setRefreshing(false)
             }
           }
         }, [])
@@ -131,7 +119,7 @@ window.__ModuleLoader__.load({
               h(
                 'button',
                 { type: 'button', className: 'qw-button', disabled, onClick: () => void loadUsage() },
-                refreshing ? T.usageRefreshing : T.usageRefresh,
+                loading ? T.usageRefreshing : T.usageRefresh,
               ),
             ),
             cardBody(
@@ -143,7 +131,7 @@ window.__ModuleLoader__.load({
                 since: displayTime(usage.since, tz) || T.usageSinceUnknown,
               })),
               lead(T.usageBillingHint),
-              // 达 50000 次且未授权：明确询问是否继续使用并提示可能产生费用。
+              // 达 50000 次且未授权：明确询问是否继续使用并提示可能产生费用
               usage.paused
                 ? banner(
                     T.usagePausedTitle,

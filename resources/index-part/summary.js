@@ -1,8 +1,4 @@
-/**
- * dsh-qweather Host 模块：UI 摘要（天气卡片数据源），同时供 bot 结构化汇总复用。
- * 位置优先级：用户指定位置 > IPv6 公网 IP > GPS > IPv4 公网 IP；bot 可显式传地点。
- * 自动定位按 IPv6 公网 IP →（界面侧 GPS）→ IPv4 公网 IP 展开，见 location.js。
- */
+// dsh-qweather Host 模块：UI 摘要（天气卡片数据源），同时供 bot 结构化汇总复用
 import { API_GROUPS, LOCATION_MISMATCH_KM, PRECIPITATION_LABEL, isApiGroupEnabled } from './constants.js'
 import { missingSettings } from './settings.js'
 import { resolveLocation, placeFromCoordinates } from './location.js'
@@ -38,7 +34,7 @@ export async function buildSummary(state, settings, override = null, options = {
   let place
   try {
     if (requestedLocation) {
-      // Bot 调用可以指定地点；显式地点优先于插件默认位置。
+      // Bot 调用可以指定地点；显式地点优先于插件默认位置
       place = await resolveLocation(state, settings, requestedLocation)
       place.placeSource = 'request'
     } else if (settings.location) {
@@ -56,7 +52,7 @@ export async function buildSummary(state, settings, override = null, options = {
   const [current, hourly, daily, air, alerts, minutely, indices] = await Promise.all([
     optional(() => fetchCurrent(state, settings, place)),
     optional(() => fetchHourly(state, settings, place, settings.hourlyHours)),
-    // 多取一天作「今天」，展示的是明天起的 dailyDays 天。
+    // 多取一天作「今天」，展示的是明天起的 dailyDays 天
     optional(() => fetchDaily(state, settings, place, Math.min(settings.dailyDays + 1, 10))),
     isApiGroupEnabled(settings, 'apiAir') ? optional(() => fetchAir(state, settings, place)) : null,
     isApiGroupEnabled(settings, 'apiWarning') ? optional(() => fetchAlerts(state, settings, place)) : null,
@@ -66,13 +62,13 @@ export async function buildSummary(state, settings, override = null, options = {
   if (!current && !hourly && !daily) {
     return { ok: false, configured: true, error: msg('noData') }
   }
-  // 分钟级降水接口覆盖未来 2 小时；只有其中确有降水量才下发，天气小窗据此展示柱状图。
+  // 分钟级降水接口覆盖未来 2 小时；只有其中确有降水量才下发，天气小窗据此展示柱状图
   const minutelyPoints = Array.isArray(minutely?.minutely) ? minutely.minutely : []
   const hasMinutelyPrecip = minutelyPoints.some((item) => (Number(item.precip) || 0) > 0)
   const condition = current?.condition ?? {}
   const firstDay = Array.isArray(daily?.days) ? daily.days[0] : null
   const airIndex = pickAirIndex(air?.indexes)
-  // 天文扩展 API 关闭时，不下发任何日出日落 / 月升月落 / 月相字段。
+  // 天文扩展 API 关闭时，不下发任何日出日落 / 月升月落 / 月相字段
   const astroEnabled = isApiGroupEnabled(settings, 'apiAstronomy')
   const dayEntry = (day) => ({
     date: monthDay(day.forecastStartTime, place.tz),
@@ -97,7 +93,7 @@ export async function buildSummary(state, settings, override = null, options = {
           moonPhase: moonPhaseName(day.astro?.moonPhase),
         }
       : {}),
-    // 日间 7:00–19:00、夜间 19:00–次日 7:00 的详细预报，按设置按需下发。
+    // 日间 7:00–19:00、夜间 19:00–次日 7:00 的详细预报，按设置按需下发
     dayNight: settings.dayNightDetail
       ? {
           day: {
@@ -146,9 +142,9 @@ export async function buildSummary(state, settings, override = null, options = {
     hourlyHours: settings.hourlyHours,
     dailyDays: settings.dailyDays,
     dayNightDetail: settings.dayNightDetail,
-    // 随摘要下发各 API 分组开关：客户端据此隐藏对应数据区块与功能项。
+    // 随摘要下发各 API 分组开关：客户端据此隐藏对应数据区块与功能项
     apiEnabled: Object.fromEntries(API_GROUPS.map((group) => [group.key, isApiGroupEnabled(settings, group.key)])),
-    // 胶囊自定义：客户端据此决定显示哪些项、宽度与字号。
+    // 胶囊自定义：客户端据此决定显示哪些项、宽度与字号
     chipIcon: settings.chipIcon,
     chipPlace: settings.chipPlace,
     chipTemp: settings.chipTemp,
@@ -207,10 +203,9 @@ export async function buildSummary(state, settings, override = null, options = {
       pop: Number(hour.precipitation?.probability) || 0,
       uv: hour.uvIndex ?? null,
     })),
-    // 展示的是「明天 / 后天 / 大后天」；今天的数据用于标题区与天文区块。
+    // 展示的是「明天 / 后天 / 大后天」；今天的数据用于标题区与天文区块
     daily: (Array.isArray(daily?.days) ? daily.days.slice(1, settings.dailyDays + 1) : []).map(dayEntry),
-    // 分钟级降水：未来 2 小时每 5 分钟一点的降水量（mm）与降水类型；
-    // 仅当 apiMinutely 开启且未来两小时确有降水时下发，否则为 null（小窗隐藏该区块）。
+    // 仅当 apiMinutely 开启且未来两小时确有降水时下发，否则为 null（小窗隐藏该区块）
     minutely:
       minutelyEnabled && hasMinutelyPrecip
         ? {
@@ -222,7 +217,7 @@ export async function buildSummary(state, settings, override = null, options = {
             })),
           }
         : null,
-    // 生活指数：今天全部类型（type=0），随 apiIndices 开关下发；关闭时返回空数组，界面不展示旧数据。
+    // 生活指数：今天全部类型（type=0），随 apiIndices 开关下发；关闭时返回空数组，界面不展示旧数据
     indices: isApiGroupEnabled(settings, 'apiIndices') && Array.isArray(indices?.daily)
       ? indices.daily.map((item) => ({
           date: item.date ?? '',

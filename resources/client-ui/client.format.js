@@ -1,7 +1,4 @@
-/**
- * dsh-qweather Web UI 模块：数值格式化与通用工具。
- * 唯一例外是 uvLevel —— 分级词汇来自语言字典，所以它持有 runtime 的 T。
- */
+// dsh-qweather Web UI 模块：数值格式化与通用工具
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
   chunk: 'client.format.js',
@@ -12,27 +9,27 @@ window.__ModuleLoader__.load({
     return function createFormat(runtime) {
       const T = runtime.T
 
-      /** 显示层温度换算：数据一律摄氏度；unit 为 'f' 时换算成华氏度再取整显示。 */
+      // 显示层温度换算：数据一律摄氏度；unit 为 'f' 时换算成华氏度再取整显示
       function toDisplayTemp(value, unit) {
         const parsed = Number(value)
         if (!Number.isFinite(parsed)) return parsed
         return unit === 'f' ? parsed * 1.8 + 32 : parsed
       }
 
-      /** 温度渲染：显式携带单位字母（21°C / 70°F），换算后的数值不再有歧义。 */
+      // 温度渲染：显式携带单位字母（21°C / 70°F），换算后的数值不再有歧义
       function degree(value, unit) {
         const parsed = Number(value)
         if (!Number.isFinite(parsed)) return '–'
         return `${Math.round(parsed)}°${unit === 'f' ? 'F' : 'C'}`
       }
 
-      /** 温度区间渲染：单位只出现一次（18~26°C），比「18°C~26°C」更紧凑。 */
+      // 温度区间渲染：单位只出现一次（18~26°C），比「18°C~26°C」更紧凑
       function degRange(min, max, unit) {
         if (!Number.isFinite(Number(min)) || !Number.isFinite(Number(max))) return '–'
         return `${Math.round(toDisplayTemp(min, unit))}~${Math.round(toDisplayTemp(max, unit))}°${unit === 'f' ? 'F' : 'C'}`
       }
 
-      /** 摘要更新时间渲染为本地 HH:mm:ss；无法解析时返回空串。 */
+      // 摘要更新时间渲染为本地 HH:mm:ss；无法解析时返回空串
       function updatedClock(iso) {
         const date = new Date(iso)
         return Number.isNaN(date.getTime())
@@ -40,14 +37,14 @@ window.__ModuleLoader__.load({
           : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       }
 
-      /** UTC 偏移渲染：UTC+8:00 / UTC-5:30（小时不补零，与示例格式一致）。 */
+      // UTC 偏移渲染：UTC+8:00 / UTC-5:30（小时不补零，与示例格式一致）
       function utcOffsetText(minutes) {
         const sign = minutes >= 0 ? '+' : '-'
         const abs = Math.abs(minutes)
         return `${sign}${Math.floor(abs / 60)}:${String(abs % 60).padStart(2, '0')}`
       }
 
-      /** IANA 时区在某时刻的 UTC 偏移（分钟）；拿不到返回 null。 */
+      // IANA 时区在某时刻的 UTC 偏移（分钟）；拿不到返回 null
       function tzOffsetMinutes(date, tz) {
         try {
           const parts = new Intl.DateTimeFormat('en-US', {
@@ -68,16 +65,11 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /**
-       * 预警时间渲染：yyyy-mm-dd hh:mm:ss (UTC±h:mm)，时区以定位城市为准。
-       * 和风预警时间形如 2026-12-21T16:46+08:00（城市当地时间，可能不带秒）；
-       * ISO 自带偏移只作为定位城市时区不可用时的兜底。
-       */
+      // 预警时间渲染：yyyy-mm-dd hh:mm:ss (UTC±h:mm)，时区以定位城市为准
       function alertTime(iso, tz) {
         const raw = String(iso ?? '').trim()
         if (!raw) return '–'
-        // 和风实际返回的 effectiveTime/expireTime 可能省略秒（16:46+08:00），
-        // 秒缺省为 00；也兼容带秒、带小数秒与空格分隔的形式。
+        // 秒缺省为 00；也兼容带秒、带小数秒与空格分隔的形式
         const match = /^(\d{4})-(\d{1,2})-(\d{1,2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?(?:[.,]\d+)?(Z|[+-]\d{2}:?\d{2})?$/.exec(raw)
         if (!match) return raw
         const [, year, month, day, hour, minute, second = '00', zone] = match
@@ -91,11 +83,11 @@ window.__ModuleLoader__.load({
           const digits = zone.slice(1).replace(':', '')
           sourceOffset = sign * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2, 4)))
         }
-        // 没带偏移时按城市当地时间解读（和风预警时间的口径）。
+        // 没带偏移时按城市当地时间解读（和风预警时间的口径）
         if (sourceOffset === null) sourceOffset = tz ? tzOffsetMinutes(new Date(wallUTC), tz) : null
         if (sourceOffset === null) return raw
         const instant = wallUTC - sourceOffset * 60_000
-        // 目标偏移严格以定位城市为准；城市时区不可用时退回源偏移。
+        // 目标偏移严格以定位城市为准；城市时区不可用时退回源偏移
         const targetOffset = tz ? tzOffsetMinutes(new Date(instant), tz) ?? sourceOffset : sourceOffset
         const local = new Date(instant + targetOffset * 60_000)
         const stamp = `${pad(local.getUTCFullYear())}-${pad(local.getUTCMonth() + 1)}-${pad(local.getUTCDate())} ${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}:${pad(local.getUTCSeconds())}`
@@ -108,7 +100,7 @@ window.__ModuleLoader__.load({
         return `${Math.round(parsed <= 1 ? parsed * 100 : parsed)}%`
       }
 
-      /** AQI 等级配色固定不变：提到闭包层建一次，胶囊每次渲染都直接索引。 */
+      // AQI 等级配色固定不变：提到闭包层建一次，胶囊每次渲染都直接索引
       const AQI_COLORS = ['#00e400', '#ffff00', '#ff7e00', '#ff0000', '#99004c', '#7e0023']
 
       function aqiColor(level) {
@@ -124,13 +116,12 @@ window.__ModuleLoader__.load({
         return `${Math.round(parsed * factor) / factor}${unit ?? ''}`
       }
 
-      /** 化学式渲染节点：能拆的带上标 <sub>（NO₂），拆不了（如 “PM 2.5”）原样返回。 */
+      // 化学式渲染节点：能拆的带上标 <sub>（NO₂），拆不了（如 “PM 2.5”）原样返回
       function pollutantLabel(name) {
         const match = /^([A-Za-z]+)(\d+)$/.exec(String(name ?? ''))
         return match ? [match[1], h('sub', { key: 'sub' }, match[2])] : name
       }
 
-      /** 紫外线指数分级（WHO 口径）。 */
       function uvLevel(value) {
         const parsed = Number(value)
         if (!Number.isFinite(parsed)) return ''
@@ -139,7 +130,7 @@ window.__ModuleLoader__.load({
         return scale[band === -1 ? 4 : band] ?? ''
       }
 
-      /** 以文本读取用户选中的本地文件；File.text() 不可用时退回 FileReader。 */
+      // 以文本读取用户选中的本地文件；File.text() 不可用时退回 FileReader
       function readTextFile(file) {
         if (typeof file?.text === 'function') return file.text()
         return new Promise((resolve, reject) => {
@@ -150,7 +141,6 @@ window.__ModuleLoader__.load({
         })
       }
 
-      /** 两点间大圆距离（公里）。 */
       function distanceKm(from, to) {
         const lat1 = Number(from?.lat)
         const lon1 = Number(from?.lon)
@@ -164,7 +154,7 @@ window.__ModuleLoader__.load({
         return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(a)))
       }
 
-      /** 上级地名（省 / 市）去空去重后拼成一行副标题。 */
+      // 上级地名（省 / 市）去空去重后拼成一行副标题
       const placeSub = (place) => [...new Set([place?.adm1, place?.adm2].filter(Boolean))].join(' / ')
 
       return { toDisplayTemp, degree, degRange, updatedClock, alertTime, percentOf, aqiColor, valueOf, pollutantLabel, uvLevel, readTextFile, distanceKm, placeSub }

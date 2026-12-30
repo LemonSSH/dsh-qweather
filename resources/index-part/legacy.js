@@ -1,13 +1,5 @@
-/**
- * dsh-qweather Host 模块：历史版本设置的识别与转换（仅启动链使用）。
- *
- * 自动转换只作用于插件自身定位的本地配置文件，进程内只执行一次，
- * 不接受外部传入的其他路径；任何一项可信条件不满足即判非法配置：
- * 不转换、不覆写、不按明文读取。「解析得出来」不等于「可信」。
- *
- * 转换动作：私钥文件（若有）落到配置目录的标准文件、新格式不留位置字段，
- * 写回后作废旧凭据文件与目录标识文件，并通知上层清空签名缓存。
- */
+// dsh-qweather Host 模块：历史版本设置的识别与转换（仅启动链使用）
+// 写回后作废旧凭据文件与目录标识文件，并通知上层清空签名缓存
 import { createPrivateKey, createPublicKey, createDecipheriv } from 'node:crypto'
 import { copyFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join as joinPath } from 'node:path'
@@ -80,10 +72,7 @@ function decodeLegacyBody(vector, body, tag, key, context) {
   return plain.toString('utf8')
 }
 
-/**
- * 可信判定。全部条件满足才返回 trusted；否则给出 invalid，调用方不得写盘。
- * @returns {{ status: 'none'|'trusted'|'invalid', data?: object, fields?: object, error?: string }}
- */
+// 可信判定。全部条件满足才返回 trusted；否则给出 invalid，调用方不得写盘
 export function inspectLegacy(storePath) {
   let text
   try {
@@ -103,7 +92,6 @@ export function inspectLegacy(storePath) {
   if (!Number.isInteger(version) || version > LEGACY_PROFILE_VERSION) return { status: 'none' }
   if (version < LEGACY_FORMAT_VERSION) return { status: 'invalid', error: msg('formatInvalid') }
   if (typeof fields.payload !== 'string' && typeof fields.data !== 'string') return { status: 'none' }
-  // 旧版导出文件：直接排除在可信之外。
   for (const marker of ['exportedBy', 'sha256', 'chk']) {
     if (marker in fields) return { status: 'invalid', error: msg('storeLegacyFile') }
   }
@@ -148,19 +136,17 @@ export function inspectLegacy(storePath) {
   }
 }
 
-/**
- * 密钥落成配置目录内的标准文件名。同名文件已存在时保持原样不覆盖——
- * 与新配置指纹是否相配，由加载时的密钥状态检查如实暴露，迁移不猜。
- */
+// 密钥落成配置目录内的标准文件名。同名文件已存在时保持原样不覆盖——
+// 与新配置指纹是否相配，由加载时的密钥状态检查如实暴露，迁移不猜
 function placePem(dir, name, contents) {
   const full = joinPath(dir, name)
   try {
     if (!existsSync(full)) writeFileSync(full, contents, { encoding: 'utf8', mode: 0o600 })
-  } catch { /* 单个落盘失败不中断迁移：缺的文件之后可以走导入通道补 */ }
+  } catch { /* 单个落盘失败不中断迁移 */ }
   return full
 }
 
-/** 新格式不记录密钥位置：历史位置与名字字段在落盘前一律剥除。 */
+// 新格式不记录密钥位置：历史位置与名字字段在落盘前一律剥除
 function stripKeyLocationFields(raw) {
   delete raw.privateKeyPath
   delete raw.privateKeyName
@@ -169,7 +155,7 @@ function stripKeyLocationFields(raw) {
   return raw
 }
 
-/** 沿历史位置线索找回旧密钥文件，复制成新目录里的标准名。 */
+// 沿历史位置线索找回旧密钥文件，复制成新目录里的标准名
 function relocatePem(candidates, dir, name) {
   const target = joinPath(dir, name)
   if (existsSync(target)) return
@@ -179,7 +165,7 @@ function relocatePem(candidates, dir, name) {
         copyFileSync(candidate, target)
         return
       }
-    } catch { /* 继续找下一个线索 */ }
+    } catch {}
   }
 }
 
@@ -188,23 +174,17 @@ function fingerprintOfPublicKey(publicPem) {
   return digestHex(pub.export({ type: 'spki', format: 'der' }))
 }
 
-/** 以目录内最终生效的公钥（或私钥）实算指纹；都拿不到时沿用旧声明。 */
+// 以目录内最终生效的公钥（或私钥）实算指纹；都拿不到时沿用旧声明
 function resolveFingerprint(dir, raw) {
   try {
     const publicFile = joinPath(dir, KEYPAIR_PUBLIC_FILE)
     if (existsSync(publicFile)) return fingerprintOfPublicKey(readFileSync(publicFile, 'utf8'))
     const privateFile = joinPath(dir, KEYPAIR_PRIVATE_FILE)
     if (existsSync(privateFile)) return fingerprintOfPublicKey(createPublicKey(createPrivateKey(readFileSync(privateFile, 'utf8'))))
-  } catch { /* 文件损坏：保持旧文件里的声明，由读取链拒绝 */ }
+  } catch { /* 损坏文件沿用旧声明 */ }
   return typeof raw.publicKeyFingerprint === 'string' ? raw.publicKeyFingerprint.trim().toLowerCase() : ''
 }
 
-/**
- * 启动链一次性迁移。
- * 只处理插件自身定位的两处：新目录内的文件，或上一级旧位置的同名文件。
- * 可信 v1/v2 先转换；否则旧位置若有一代文件则整体搬迁；其余不动一笔。
- * @param {{ onMigrated?: () => void }} hooks 迁移成功后的缓存清理
- */
 let startupDone = false
 export function migrateAtStartup(storePath, hooks = {}) {
   if (startupDone || !storePath) return { migrated: false, status: startupDone ? 'skipped' : 'none' }
@@ -234,7 +214,7 @@ export function migrateAtStartup(storePath, hooks = {}) {
   }
 }
 
-/** 上一级旧位置的同名配置文件（配置搬家前的所在），新目录场景才成立。 */
+// 上一级旧位置的同名配置文件（配置搬家前的所在），新目录场景才成立
 function legacySibling(storePath) {
   const dir = dirname(storePath)
   if (basename(dir) !== STORE_DIRNAME) return ''
@@ -244,10 +224,10 @@ function legacySibling(storePath) {
 function notifyMigrated(hooks) {
   try {
     hooks.onMigrated?.()
-  } catch { /* 缓存清理失败不影响迁移结果 */ }
+  } catch {}
 }
 
-/** 可信旧正文 → 新格式：密钥按标准名进新目录，配置里不留任何位置字段。 */
+// 可信旧正文 → 新格式：密钥按标准名进新目录，配置里不留任何位置字段
 function convertTrusted(data, sourcePath, targetPath) {
   const dir = dirname(targetPath)
   ensureStoreDir(targetPath)
@@ -270,7 +250,7 @@ function convertTrusted(data, sourcePath, targetPath) {
     placePem(dir, KEYPAIR_PUBLIC_FILE, publicPem.endsWith('\n') ? publicPem : `${publicPem}\n`)
     raw.publicKeyFingerprint = fingerprintOfPublicKey(publicPem)
   } else {
-    // 旧版只记录位置的形态：按线索把文件搬进新目录，再以最终文件实算指纹。
+    // 旧版只记录位置的形态：按线索把文件搬进新目录，再以最终文件实算指纹
     relocatePem([data.privateKeyPath, joinPath(srcDir, 'ed25519-private.pem'), joinPath(srcDir, KEYPAIR_PRIVATE_FILE)], dir, KEYPAIR_PRIVATE_FILE)
     relocatePem([data.publicKeyPath, joinPath(srcDir, 'ed25519-public.pem'), joinPath(srcDir, KEYPAIR_PUBLIC_FILE)], dir, KEYPAIR_PUBLIC_FILE)
     if (typeof data.publicKeyFingerprint === 'string' && data.publicKeyFingerprint.trim()) {
@@ -284,15 +264,15 @@ function convertTrusted(data, sourcePath, targetPath) {
   } catch (error) {
     throw new Error(safeErrorText(error))
   }
-  // 转换成功：作废旧位置的凭据文件与目录标识文件。
+  // 转换成功：作废旧位置的凭据文件与目录标识文件
   for (const stale of [resolveLegacyKeyPath(sourcePath), resolveLegacyIdPath(sourcePath)]) {
     try {
       if (existsSync(stale)) unlinkSync(stale)
-    } catch { /* 清理失败不改变迁移结论 */ }
+    } catch {}
   }
 }
 
-/** 旧位置的一代文件整体搬迁：字段原样带走，按新目录约定重写。 */
+// 旧位置的一代文件整体搬迁：字段原样带走，按新目录约定重写
 function tryRelocateLegacy(sourcePath, targetPath) {
   if (sourcePath === targetPath) return false
   try {
@@ -305,7 +285,7 @@ function tryRelocateLegacy(sourcePath, targetPath) {
   }
 }
 
-/** 搬迁形态：正文已是新字段结构，剥离位置字段、移动标准名密钥文件并更新指纹。 */
+// 搬迁形态：正文已是新字段结构，剥离位置字段、移动标准名密钥文件并更新指纹
 function convertDecryptedSnapshot(data, sourcePath, targetPath) {
   const dir = dirname(targetPath)
   ensureStoreDir(targetPath)

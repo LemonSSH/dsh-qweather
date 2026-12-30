@@ -1,10 +1,4 @@
-/**
- * dsh-qweather Web UI 模块：天气图标与预警视觉。
- * 图标一律 24×24 几何 SVG——emoji 的字形尺寸、基线与内边距在各平台都不一致，
- * 与小号文字并排必然错位；SVG 几何统一、按天气类型着色，任何尺寸都对得齐。
- * 画法（线性 / 实心 / 双色 / 单色）由「设置 → 显示 → 天气图标」决定，
- * 见 ICON_STYLES 与 buildGlyph。
- */
+// dsh-qweather Web UI 模块：天气图标与预警视觉
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
   chunk: 'client.icons.js',
@@ -15,7 +9,7 @@ window.__ModuleLoader__.load({
     return function createIcons(runtime) {
       const T = runtime.T
 
-      /** 装饰性小图标共用的 SVG 外壳；extra 可覆盖 viewBox / fill / className。 */
+      // 装饰性小图标共用的 SVG 外壳；extra 可覆盖 viewBox / fill / className
       const iconSvg = (size, extra, ...children) =>
         h('svg', {
           viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true',
@@ -48,7 +42,6 @@ window.__ModuleLoader__.load({
         return best
       }
 
-      /** 定位图钉。 */
       function PinIcon(props) {
         return iconSvg(props?.size ?? 13, undefined,
           h('path', {
@@ -62,7 +55,7 @@ window.__ModuleLoader__.load({
         )
       }
 
-      /** GitHub 猫徽标（octicon mark-github）。 */
+      // GitHub 猫徽标（octicon mark-github）
       function GitHubIcon(props) {
         return iconSvg(props?.size ?? 14, { viewBox: '0 0 16 16', fill: 'currentColor' },
           h('path', {
@@ -71,11 +64,7 @@ window.__ModuleLoader__.load({
         )
       }
 
-      /**
-       * 刷新（顺时针回旋箭头，lucide rotate-cw 形状）：天气小窗标题栏的刷新按钮用。
-       * 图标自身不带动画，旋转由外层按钮的 `[data-pending="true"]` 驱动（见 client.styles.js），
-       * 这样"进行中转、完成后静止显示"随状态自动切换。
-       */
+      // 刷新（顺时针回旋箭头，lucide rotate-cw 形状）：天气小窗标题栏的刷新按钮用
       function RefreshIcon(props) {
         return iconSvg(props?.size ?? 14, { className: 'qw-refresh' },
           h('path', {
@@ -97,7 +86,7 @@ window.__ModuleLoader__.load({
         )
       }
 
-      /** 历史天气（lucide history：逆时针回旋箭头 + 时钟指针）。 */
+      // 历史天气（lucide history：逆时针回旋箭头 + 时钟指针）
       function HistoryIcon(props) {
         return iconSvg(props?.size ?? 14, { className: 'qw-history-icon' },
           h('path', {
@@ -145,7 +134,7 @@ window.__ModuleLoader__.load({
         )
       }
 
-      /** condition code → 图标名（按范围查表，顺序与原 if 链一致，302~304 仍优先于雨）。 */
+      // condition code → 图标名（按范围查表，顺序与原 if 链一致，302~304 仍优先于雨）
       const CONDITION_RANGES = [
         [100, 100, 'sun'], [150, 150, 'moon'], [151, 153, 'moon-cloud'], [101, 103, 'sun-cloud'],
         [104, 104, 'cloud'], [200, 213, 'wind'], [302, 304, 'storm'], [300, 399, 'rain'],
@@ -169,13 +158,7 @@ window.__ModuleLoader__.load({
         wind: '#2fbfa5',
       }
 
-      /**
-       * 天气图标画法（设置 → 显示 → 天气图标）：
-       *   line    线性描边（默认，原有外观）
-       *   filled  实心填充 + 加粗细节
-       *   duotone 同色淡底 + 描边
-       *   mono    单色描边，颜色跟随当前文字
-       */
+      // 天气图标画法（设置 → 显示 → 天气图标）：line    线性描边（默认，原有外观）
       const ICON_STYLES = ['line', 'filled', 'duotone', 'mono']
 
       function normalizeIconStyle(value) {
@@ -183,16 +166,12 @@ window.__ModuleLoader__.load({
         return ICON_STYLES.includes(style) ? style : 'line'
       }
 
-      /** 画法来自摘要载荷（Host 下发）；首帧还没有数据时按默认画法。 */
+      // 画法来自摘要载荷（Host 下发）；首帧还没有数据时按默认画法
       function currentIconStyle() {
         return normalizeIconStyle(runtime?.store?.data?.iconStyle)
       }
 
-      /**
-       * SVG 树记忆化：输出只由 (画法, kind, size) 决定，而实况 + 逐时（最多 25 列）+
-       * 每日列表一次渲染就要建几十棵结构重复的元素树。React 元素是不可变描述对象，
-       * 按引用共享安全；键空间很小，兜底清空防漂移。
-       */
+      // 按引用共享安全；键空间很小，兜底清空防漂移
       const GLYPH_CACHE = new Map()
 
       function WeatherGlyph(props) {
@@ -216,23 +195,22 @@ window.__ModuleLoader__.load({
         const filled = style === 'filled'
         const duotone = style === 'duotone'
         const color = mono ? 'currentColor' : (ICON_COLOR[kind] ?? 'var(--dsw-alias-label-secondary)')
-        // 双色铺一层同色淡底，实心铺满；描边与单色不铺底。fillOpacity 为 0 时直接不写，
-        // 免得 React 在 SVG 属性上留下一个无意义的 0。
+        // 双色铺一层同色淡底，实心铺满；描边与单色不铺底。fillOpacity 为 0 时直接不写，免得 React 在 SVG 属性上留下一个无意义的 0
         const fillOpacity = filled ? 1 : duotone ? 0.22 : 0
-        // 闭合形状与细节线共用的描边基线（键顺序对 React/SVG 无关）。
+        // 闭合形状与细节线共用的描边基线（键顺序对 React/SVG 无关）
         const strokeBase = { stroke: color, strokeLinecap: 'round', strokeLinejoin: 'round' }
-        // 闭合形状：实心时只留一道细边，避免同色粗描边把图形撑胖。
+        // 闭合形状：实心时只留一道细边，避免同色粗描边把图形撑胖
         const shape = {
           ...strokeBase,
           fill: fillOpacity ? color : 'none',
           fillOpacity: fillOpacity || undefined,
           strokeWidth: filled ? 1.1 : 1.7,
         }
-        // 细节线（阳光、雨滴、雪花、风、雾）：实心时加粗，视觉重量才跟实心云匹配。
+        // 细节线（阳光、雨滴、雪花、风、雾）：实心时加粗，视觉重量才跟实心云匹配
         const detail = { ...strokeBase, fill: 'none', strokeWidth: filled ? 2.5 : 1.7 }
         const line = (d) => h('path', { ...detail, key: d, d })
         const dot = (props) => h('circle', { ...shape, ...props })
-        // 云底在 y19，组合图标用 0.78 缩放把云挪进上部，下方留给雨滴、雪花与闪电。
+        // 云底在 y19，组合图标用 0.78 缩放把云挪进上部，下方留给雨滴、雪花与闪电
         const cloudGroup = (tx, ty, s = 0.78) =>
           h(
             'g',
@@ -281,7 +259,7 @@ window.__ModuleLoader__.load({
           case 'storm':
             body = [
               cloudGroup(1.1, 0.8),
-              // 实心闪电用白芯叠在实心云上，否则同色会糊成一块。
+              // 实心闪电用白芯叠在实心云上，否则同色会糊成一块
               filled
                 ? h('path', { key: 'bolt', d: 'M13.8 16.8 10 21.3h2.4l-1.1 2.3 4.9-5.8h-2.4l1-1Z', fill: '#ffffff', fillOpacity: 0.92 })
                 : line('M13.6 17.2l-2.6 3.2h2.2l-1.4 2.4'),
@@ -298,7 +276,7 @@ window.__ModuleLoader__.load({
             break
           default:
             body = [
-              // 温度计本体是闭合路径：实心画法下改用加粗线条，避免内部水银柱被同色盖住。
+              // 温度计本体是闭合路径：实心画法下改用加粗线条，避免内部水银柱被同色盖住
               h('path', {
                 ...(filled ? detail : shape),
                 key: 'thermo',

@@ -1,15 +1,5 @@
-/**
- * dsh-qweather Host 模块：独立设置存储（dsh-qweather-userprofile.yml，v3）。
- *
- * 用户设置只存于 profile 目录下 .dsh-qweather/ 里的 dsh-qweather-userprofile.yml，
- * 密钥对文件也放在同一目录（固定标准名，正文不记录任何路径）。
- * Profile 的 cordis.patch.yml 行 config 既不被读取，也不被写入：插件不会把
- * 任何设置（含凭据）保存到 cordis.patch.yml。
- *
- * 文件受保护且绑定本机，读不出时只报错、绝不静默重建。
- * 历史版本文件的识别与转换在启动链（legacy.js）里完成，
- * 运行期读到旧版文件一律按非法配置处理。
- */
+// 密钥对文件也放在同一目录（固定标准名，正文不记录任何路径）
+// 任何设置（含凭据）保存到 cordis.patch.yml
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { basename, dirname, join as joinPath } from 'node:path'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -21,13 +11,13 @@ import { boxOpen, boxSeal } from './wrapcipher.js'
 import { credentialAlias, machineTag, newSecret, readSecret, removeSecret, writeSecret } from './keystore.js'
 
 export const STORE_FILENAME = 'dsh-qweather-userprofile.yml'
-/** 插件专属配置目录：设置文件与密钥对文件都住在这里（profile 目录的同级子目录）。 */
+// 插件专属配置目录：设置文件与密钥对文件都住在这里（profile 目录的同级子目录）
 export const STORE_DIRNAME = '.dsh-qweather'
-/** 密钥对的标准文件名：导入与生成都会落到配置目录里的这两个名字，配置正文不再记录路径。 */
+// 密钥对的标准文件名：导入与生成都会落到配置目录里的这两个名字，配置正文不再记录路径
 export const KEYPAIR_PRIVATE_FILE = 'dsh-qweather-private.pem'
 export const KEYPAIR_PUBLIC_FILE = 'dsh-qweather-public.pem'
 
-/** 当前格式版本；低于它的属于历史版本，高于它的一律拒读。 */
+// 当前格式版本；低于它的属于历史版本，高于它的一律拒读
 export const STORE_VERSION = 3
 const LEGACY_VERSIONS = [1, 2]
 
@@ -36,13 +26,13 @@ const TAG_BYTES = 16
 const MAX_STORE_FILE_BYTES = 256 * 1024
 const MAX_STORE_LINE_CHARS = 4096
 
-/** 不允许进入解析结果的键：防止 __proto__ 之类的键污染对象原型。 */
+// 不允许进入解析结果的键：防止 __proto__ 之类的键污染对象原型
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
-/** v3 文件允许出现的头部键，多余键视为篡改。 */
+// v3 文件允许出现的头部键，多余键视为篡改
 const ALLOWED_FILE_KEYS = new Set(['v', 'kid', 'chk', 'payload'])
 
-/** 这些字段变更后需要重新签名 / 清缓存，其余字段原地热更新即可。 */
+// 这些字段变更后需要重新签名 / 清缓存，其余字段原地热更新即可
 export const CREDENTIAL_FIELDS = [
   'apiHost',
   'projectId',
@@ -117,7 +107,7 @@ export const STORE_KEYS = [
   'usageReminder',
 ]
 
-/** 「重置设置」写回的显式默认值：所有字段回到出厂值，凭据及自定义覆盖（含 updateUrl）清空。 */
+// 「重置设置」写回的显式默认值：所有字段回到出厂值，凭据及自定义覆盖（含 updateUrl）清空
 export const RESET_VALUES = Object.fromEntries(STORE_KEYS.map((key) => [key, DEFAULTS[key] ?? '']))
 
 const STORE_HEADER = [
@@ -136,12 +126,7 @@ const SEAL_HEADER = [
   '',
 ]
 
-/**
- * 定位 profile 目录：优先 Loader 的 profileContext，其次宿主注入的环境变量。
- * 都拿不到时返回 path: null；保存 / 重置 / 导入会直接报错，不写 profile 的 cordis.patch.yml。
- * path 指向配置目录里的现行文件；legacyPath 指向历史版本曾用的 profile 根位置，
- * 仅供启动链做一次性迁移探测。
- */
+// 仅供启动链做一次性迁移探测
 export function resolveStorePath(ctx) {
   let profile
   try {
@@ -180,20 +165,20 @@ export function resolveStorePath(ctx) {
   }
 }
 
-/** 配置目录（设置文件与密钥对文件的共同落点）；确保存在后返回。 */
+// 配置目录（设置文件与密钥对文件的共同落点）；确保存在后返回
 export function ensureStoreDir(storePath) {
   const dir = dirname(storePath)
   mkdirSync(dir, { recursive: true })
   return dir
 }
 
-/** 密钥对在配置目录里的标准位置。 */
+// 密钥对在配置目录里的标准位置
 export function keyPairPaths(storePath) {
   const dir = dirname(storePath)
   return { private: joinPath(dir, KEYPAIR_PRIVATE_FILE), public: joinPath(dir, KEYPAIR_PUBLIC_FILE) }
 }
 
-/** 文件里每行一条 `key: value`；字符串用 JSON 双引号风格（合法的 YAML 双引号标量）。 */
+// 文件里每行一条 `key: value`；字符串用 JSON 双引号风格（合法的 YAML 双引号标量）
 export function parseStore(text) {
   const result = Object.create(null)
   for (const rawLine of String(text).split(/\r?\n/)) {
@@ -203,7 +188,7 @@ export function parseStore(text) {
     const separator = line.indexOf(':')
     if (separator <= 0) throw new Error(msg('badLine', { line: rawLine.trim().slice(0, 60) }))
     const key = line.slice(0, separator).trim()
-    // 键名只接受 STORE_KEYS 风格的字母下划线，杜绝原型污染与异常键。
+    // 键名只接受 STORE_KEYS 风格的字母下划线，杜绝原型污染与异常键
     if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key) || FORBIDDEN_KEYS.has(key)) continue
     const valueText = line.slice(separator + 1).trim()
     if (valueText.startsWith('"')) {
@@ -259,7 +244,7 @@ export function failureText(error, key, params) {
   return OPEN_FAILURE.test(detail) ? msg(key, params) : safeErrorText(detail)
 }
 
-/** 包装凭据异常时保留机器可读 code，供上层区分工具缺失与后端不可用。 */
+// 包装凭据异常时保留机器可读 code，供上层区分工具缺失与后端不可用
 function keystoreFailure(error, key) {
   const wrapped = new Error(msg(key, { reason: safeErrorText(error) }))
   wrapped.code = error?.code ?? 'KEYSTORE_UNAVAILABLE'
@@ -299,8 +284,7 @@ function unprotectStore(fields, key, storePath) {
   const alias = credentialAlias(storePath)
   const body = decodeLocal(fields.payload)
   if (!body) throw new Error(msg('formatInvalid'))
-  // 先验证完整性再看本机绑定标识：被改动的 kid 应报“内容被篡改”，
-  // 而不是把用户引向会删除配置的“重置本机凭据”入口。
+  // 先验证完整性再看本机绑定标识：被改动的 kid 应报“内容被篡改”，而不是把用户引向会删除配置的“重置本机凭据”入口
   if (!isHexDigest(fields.chk) || !sameDigest(String(fields.chk), digestHex(Buffer.from(`${canonicalHeaders(fields)}\u0000${fields.payload}`, 'utf8')))) {
     throw new Error(msg('storeTampered'))
   }
@@ -343,7 +327,7 @@ export function readStore(path) {
   const version = Number(fields.v)
   const hasBody = typeof fields.payload === 'string'
   if (!hasBody) {
-    // 无正文块：旧版导出或不可识别输入，运行期一律判非法配置（历史版本迁移只在启动链）。
+    // 无正文块：旧版导出或不可识别输入，运行期一律判非法配置（历史版本迁移只在启动链）
     const looksLegacy = LEGACY_VERSIONS.includes(version) || typeof fields.exportedBy === 'string' || typeof fields.sha256 === 'string'
     return { exists: true, data: null, encrypted: false, error: msg(looksLegacy ? 'storeLegacyFile' : 'formatInvalid'), needsKeyReset: false }
   }
@@ -368,7 +352,7 @@ export function readStore(path) {
   try {
     key = readSecret(credentialAlias(path))
   } catch (error) {
-    // 凭据存储后端不可用与“条目被清理”是两回事：前者不能引导用户重置并删除配置。
+    // 凭据存储后端不可用与“条目被清理”是两回事：前者不能引导用户重置并删除配置
     return {
       exists: true,
       data: null,
@@ -424,7 +408,7 @@ export function writeStore(path, raw) {
     }
     throw error
   }
-  // 凭据就绪后才创建配置目录：后端不可用时不在 profile 下留下空目录。
+  // 凭据就绪后才创建配置目录：后端不可用时不在 profile 下留下空目录
   try {
     ensureStoreDir(path)
   } catch (error) {
@@ -436,7 +420,7 @@ export function writeStore(path, raw) {
     }
     throw new Error(msg('storeWriteFailed', { reason: safeErrorText(error) }))
   }
-  // 半截文件等于读不出来等于设置全丢，所以先写临时文件再 rename 覆盖。
+  // 半截文件等于读不出来等于设置全丢，所以先写临时文件再 rename 覆盖
   const tmp = `${path}.tmp`
   try {
     writeFileSync(tmp, text, { encoding: 'utf8', mode: 0o600 })
@@ -453,7 +437,6 @@ export function writeStore(path, raw) {
     } catch {
     }
     if (created) {
-      // 回收本次新建的条目，保证不落单。
       try {
         removeSecret(alias)
       } catch {
@@ -463,10 +446,7 @@ export function writeStore(path, raw) {
   }
 }
 
-/**
- * 凭据重置（用户在界面确认后调用）：清除本机凭据并恢复出厂配置。
- * 读取失败本身绝不触发。
- */
+// 凭据重置（用户在界面确认后调用）：清除本机凭据并恢复出厂配置
 export function resetCredentials(path) {
   const alias = credentialAlias(path)
   try {

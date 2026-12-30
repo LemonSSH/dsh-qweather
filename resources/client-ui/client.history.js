@@ -1,9 +1,4 @@
-/**
- * dsh-qweather Web UI 模块：历史天气独立浮窗（shell.overlay）。
- * 由天气小窗标题行「刷新」后方的历史按钮打开；日期范围来自「设置 → 显示」的
- * historyDays（3 / 7 / 10 天，不含今天），并随 apiHistory / apiAstronomy 开关显隐。
- * 浮窗外壳、拖拽/缩放与 Firefox 门户均复用 browser 注入的渲染层，不另起一套事件逻辑。
- */
+// dsh-qweather Web UI 模块：历史天气独立浮窗（shell.overlay）
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
   chunk: 'client.history.js',
@@ -66,9 +61,9 @@ window.__ModuleLoader__.load({
           return () => {
             cancelled = true
           }
-        }, [enabled, query, astroEnabled, place?.id])
+        }, [enabled, query])
 
-        // 设置里的日期范围缩小后，清掉已不在可选列表中的日期，避免停留在越界日期。
+        // 设置里的日期范围缩小后，清掉已不在可选列表中的日期，避免停留在越界日期
         React.useEffect(() => {
           if (!date || !Array.isArray(history?.dates) || !history.dates.length) return
           if (!history.dates.includes(date)) setDate('')

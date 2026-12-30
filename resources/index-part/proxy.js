@@ -1,16 +1,4 @@
-/**
- * dsh-qweather Host 模块：按「设置 → 网络」的连接方式发起对外请求。
- *
- * 只用 node 核心 http/https/net/tls/zlib 实现，不引入依赖、不依赖全局 fetch 的
- * 环境代理行为（Node 24 的 NODE_USE_ENV_PROXY 会暗中改写直连请求）：
- * - none：强制 agent:false 直连，不受环境变量影响；
- * - system：读取 HTTPS_PROXY / HTTP_PROXY / ALL_PROXY 与 NO_PROXY，按环境变量走代理；
- * - custom：按设置的代理类型使用手动填写的 HTTP 代理或 SOCKS5 代理。
- *
- * HTTPS 目标一律通过 CONNECT 隧道（HTTP 代理）或 SOCKS5 CONNECT 建立，再在隧道内
- * 做证书校验的 TLS 握手；目标地址始终由调用方给定，代理无法把请求改向别处。
- * 代理地址本身允许本机回环（如 127.0.0.1:7890 的本地代理软件），不受目标 SSRF 校验限制。
- */
+// dsh-qweather Host 模块：按「设置 → 网络」的连接方式发起对外请求
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
@@ -36,11 +24,7 @@ function networkError(code, message, cause) {
   return error
 }
 
-/**
- * 解析代理地址。kind 为 'http' / 'socks5' / 'auto'（自动按协议判定）。
- * 允许 `host:port`、`http://[user:pass@]host:port`、`socks5://...` 等写法；
- * 不合法返回 null，绝不让用户填的代理串变成任意协议或命令注入。
- */
+// 解析代理地址。kind 为 'http' / 'socks5' / 'auto'（自动按协议判定）
 export function parseProxyUrl(raw, kind = 'auto') {
   let text = String(raw ?? '').trim()
   if (!text || text.length > MAX_PROXY_URL_LENGTH || /[\s\x00-\x1f\x7f]/.test(text)) return null
@@ -88,11 +72,7 @@ export function parseProxyUrl(raw, kind = 'auto') {
   }
 }
 
-/**
- * 归一化自定义代理地址：去掉可能内嵌的 userinfo，只保留 scheme + host + port。
- * 凭据由独立的 httpProxy* / socks5Proxy* 字段分别保存，
- * 不进入代理地址，也不会在界面或日志里回显。
- */
+// 归一化自定义代理地址：去掉可能内嵌的 userinfo，只保留 scheme + host + port
 export function cleanProxyUrl(raw, kind = 'auto') {
   const parsed = parseProxyUrl(raw, kind)
   if (!parsed) return ''
@@ -100,7 +80,7 @@ export function cleanProxyUrl(raw, kind = 'auto') {
   return `${scheme}://${parsed.host}:${parsed.port}`
 }
 
-/** 由独立凭据字段生成代理认证头；无凭据时返回空串。 */
+// 由独立凭据字段生成代理认证头；无凭据时返回空串
 export function proxyAuthHeader(username, password) {
   const user = String(username ?? '')
   const pass = String(password ?? '')
@@ -109,7 +89,7 @@ export function proxyAuthHeader(username, password) {
   return `Basic ${Buffer.from(`${user}:${pass}`).toString(CODEC_LOCAL)}`
 }
 
-/** NO_PROXY：支持 `*`、`example.com`、`.example.com` 与可选端口。 */
+// NO_PROXY：支持 `*`、`example.com`、`.example.com` 与可选端口
 function noProxyMatches(hostname, noProxy) {
   const host = String(hostname ?? '').toLowerCase()
   for (const raw of String(noProxy ?? '').split(',')) {
@@ -122,7 +102,7 @@ function noProxyMatches(hostname, noProxy) {
   return false
 }
 
-/** 按网络模式与 NO_PROXY 决定本次请求使用的代理；返回 null 表示直连。 */
+// 按网络模式与 NO_PROXY 决定本次请求使用的代理；返回 null 表示直连
 export function resolveProxy(settings, targetUrl) {
   const mode = NETWORK_MODES.includes(settings?.networkMode) ? settings.networkMode : 'none'
   if (mode === 'none') return null
@@ -156,7 +136,7 @@ export function resolveProxy(settings, targetUrl) {
   }
 }
 
-/** 建立到代理本身的 TCP 连接；HTTPS 代理再包一层 TLS。 */
+// 建立到代理本身的 TCP 连接；HTTPS 代理再包一层 TLS
 function connectProxyTransport(proxy, timeout) {
   return new Promise((resolve, reject) => {
     const socket = net.connect({ host: proxy.host, port: proxy.port })
@@ -189,7 +169,7 @@ function connectProxyTransport(proxy, timeout) {
   })
 }
 
-/** HTTP CONNECT 隧道：向代理申请连到目标 host:port，拿到已连通的双向 socket。 */
+// HTTP CONNECT 隧道：向代理申请连到目标 host:port，拿到已连通的双向 socket
 async function openHttpConnect(proxy, targetHost, targetPort, timeout) {
   const transport = await connectProxyTransport(proxy, timeout)
   const authority = `${targetHost}:${targetPort}`
@@ -235,7 +215,7 @@ async function openHttpConnect(proxy, targetHost, targetPort, timeout) {
   })
 }
 
-/** 从 socket 读满 n 字节；不足或超时即视为代理握手失败。 */
+// 从 socket 读满 n 字节；不足或超时即视为代理握手失败
 const pendingHandshakeBytes = new WeakMap()
 
 function readExact(socket, size, timeout) {
@@ -255,8 +235,7 @@ function readExact(socket, size, timeout) {
       cleanup()
       reject(error)
     }
-    // 一次读取可能连带收到后续握手阶段的字节，留到下一次 readExact 消费，
-    // 不用 socket.unshift（暂停流上 unshift 不会自动触发下一个 data 监听器）。
+    // 一次读取可能连带收到后续握手阶段的字节，留到下一次 readExact 消费，不用 socket.unshift（暂停流上 unshift 不会自动触发下一个 data 监听器）
     const finishIfReady = () => {
       if (settled || received < size) return
       settled = true
@@ -289,7 +268,7 @@ function readExact(socket, size, timeout) {
   })
 }
 
-/** SOCKS5 CONNECT（RFC 1928，支持无认证与用户名/密码认证）。 */
+// SOCKS5 CONNECT（RFC 1928，支持无认证与用户名/密码认证）
 async function openSocks5(proxy, targetHost, targetPort, timeout) {
   const socket = await connectProxyTransport(proxy, timeout)
   try {
@@ -342,7 +321,7 @@ async function openSocks5(proxy, targetHost, targetPort, timeout) {
   }
 }
 
-/** 按代理类型建立隧道，并在 https 目标时完成带主机名校验的 TLS 握手。 */
+// 按代理类型建立隧道，并在 https 目标时完成带主机名校验的 TLS 握手
 export async function openChannel(proxy, target, timeout) {
   const port = target.port ? Number(target.port) : target.protocol === 'https:' ? 443 : 80
   const socket = proxy.kind === 'socks5'
@@ -368,11 +347,11 @@ export async function openChannel(proxy, target, timeout) {
   })
 }
 
-/** 解压响应体；解压前后都限制大小，防止压缩炸弹。 */
+// 解压响应体；解压前后都限制大小，防止压缩炸弹
 function decodeBody(buffer, encoding, maxBytes) {
   const enc = String(encoding ?? '').toLowerCase().trim()
   let decoded = buffer
-  // maxOutputLength 限制解压后字节数，避免小压缩输入展开成超大响应耗尽内存。
+  // maxOutputLength 限制解压后字节数，避免小压缩输入展开成超大响应耗尽内存
   const limit = { maxOutputLength: maxBytes }
   if (enc.includes('gzip')) decoded = gunzipSync(buffer, limit)
   else if (enc.includes('deflate')) decoded = inflateSync(buffer, limit)
@@ -381,10 +360,7 @@ function decodeBody(buffer, encoding, maxBytes) {
   return decoded.toString('utf8')
 }
 
-/**
- * 直连时的 DNS 解析回调：对每个解析出的 IP 再做一次 SSRF 校验，并把连接固定到已校验的地址，
- * 防止域名在校验后重新解析到 127.0.0.1 / 169.254.169.254 等内网地址（DNS rebinding）。
- */
+// 防止域名在校验后重新解析到 127.0.0.1 / 169.254.169.254 等内网地址（DNS rebinding）
 function safeLookup(allowFakeIp) {
   return (hostname, options, callback) => {
     const opts = typeof options === 'object' && options ? options : { family: options }
@@ -398,14 +374,11 @@ function safeLookup(allowFakeIp) {
   }
 }
 
-/**
- * 发一次 GET：channel 为 null 时直接发起 https/http 请求（agent:false），
- * 否则在已建立的 CONNECT / SOCKS5 / TLS 通道上发送 HTTP 报文。
- */
+// 发一次 GET：channel 为 null 时直接发起 https/http 请求（agent:false），否则在已建立的 CONNECT / SOCKS5 / TLS 通道上发送 HTTP 报文
 export function sendRequest(channel, target, { headers = {}, timeout = 12_000, maxBytes = 2 * 1024 * 1024, allowFakeIp = false } = {}) {
   return new Promise((resolve, reject) => {
     const direct = !channel
-    // 数字 IP 会跳过 DNS 回调，这里兜底校验字面量目标（域名由 safeLookup 校验解析结果）。
+    // 数字 IP 会跳过 DNS 回调，这里兜底校验字面量目标（域名由 safeLookup 校验解析结果）
     if (direct && isBlockedHostname(target.hostname, { allowFakeIp })) {
       reject(networkError('EBADURL', 'blocked request target'))
       return
@@ -427,7 +400,7 @@ export function sendRequest(channel, target, { headers = {}, timeout = 12_000, m
     }
     if (!direct) {
       options.createConnection = () => channel
-      // createConnection 只在未指定 agent 时生效；agent:false 会让 Node 忽略它并直连目标。
+      // createConnection 只在未指定 agent 时生效；agent:false 会让 Node 忽略它并直连目标
       delete options.agent
     } else options.lookup = safeLookup(allowFakeIp)
     const request = transport.request(options, (response) => {
@@ -474,10 +447,7 @@ export function sendRequest(channel, target, { headers = {}, timeout = 12_000, m
   })
 }
 
-/**
- * 按网络设置发起 GET，返回 `{ ok, status, text, json }`。
- * 默认只允许 https 目标；调用方须先用 url-guard 校验目标，这里再做一次兜底。
- */
+// 按网络设置发起 GET，返回 `{ ok, status, text, json }`
 export async function proxiedFetch(url, settings, options = {}) {
   const { headers = {}, timeout = 12_000, maxBytes = 2 * 1024 * 1024, allowHttp = false } = options
   let target

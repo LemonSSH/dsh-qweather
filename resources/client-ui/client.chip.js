@@ -1,9 +1,4 @@
-/**
- * dsh-qweather Web UI 模块：收起态胶囊（composer dock）。
- * 图标、地区、今日温度范围、湿度、AQI；有预警时加最高等级着色的警示三角。
- * 它同时是数据生命周期的宿主：定时刷新与首次定位都从这里启动。
- * 展示哪些项、最大宽度与字号由「设置 → 胶囊」下发，默认全部开启。
- */
+// dsh-qweather Web UI 模块：收起态胶囊（composer dock）
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
   chunk: 'client.chip.js',
@@ -16,8 +11,7 @@ window.__ModuleLoader__.load({
       const { degree, toDisplayTemp, degRange, percentOf, aqiColor } = format
       const { strongestAlert, WeatherGlyph, AlertTriangle } = icons
 
-      // 样式串恒定不变：建一次、每帧复用同一个元素，React 按引用直接短路，
-      // 胶囊高频重渲染时不再反复 diff 这段 12KB 的文本子节点。
+      // 样式串恒定不变：建一次、每帧复用同一个元素，React 按引用直接短路，胶囊高频重渲染时不再反复 diff 这段 12KB 的文本子节点
       const STYLE = h('style', { key: 'qw-style' }, CSS)
 
       function WeatherChip() {
@@ -34,7 +28,7 @@ window.__ModuleLoader__.load({
         const deg = (value) => degree(toDisplayTemp(value, unit), unit)
         const minutes = Math.max(Number(data?.refreshMinutes) || 15, 1)
 
-        // 胶囊自定义配置：跟随摘要载荷热更新，缺省值与 Host 默认保持一致。
+        // 胶囊自定义配置：跟随摘要载荷热更新，缺省值与 Host 默认保持一致
         const api = data?.apiEnabled ?? {}
         const cfg = {
           icon: data?.chipIcon !== false,
@@ -54,12 +48,21 @@ window.__ModuleLoader__.load({
         }
 
         React.useEffect(() => {
-          refresh().then(() => {
+          const intervalMs = minutes * 60_000
+          // 被动刷新（挂载 / 定时 / 切回标签页）遵守刷新间隔，避免短时间内重复请求摘要
+          const refreshIfStale = () => {
+            const stamp = Date.parse(store.data?.updatedAt ?? '')
+            if (store.data?.ok === true && Number.isFinite(stamp) && Date.now() - stamp < intervalMs) {
+              return Promise.resolve(store.data)
+            }
+            return refresh()
+          }
+          refreshIfStale().then(() => {
             if (store.data?.autoLocate !== false && store.detected.status === 'idle') detectLocation()
           })
-          const timer = window.setInterval(refresh, minutes * 60_000)
+          const timer = window.setInterval(refreshIfStale, intervalMs)
           const onVisible = () => {
-            if (document.visibilityState === 'visible') refresh()
+            if (document.visibilityState === 'visible') refreshIfStale()
           }
           document.addEventListener('visibilitychange', onVisible)
           return () => {
@@ -70,7 +73,7 @@ window.__ModuleLoader__.load({
 
         const ready = data?.ok === true
         const place = data?.place?.name ?? ''
-        // 温度显示模式：today=今日气温范围（无预报时回退实时温度），now=当前实时温度。
+        // 温度显示模式：today=今日气温范围（无预报时回退实时温度），now=当前实时温度
         const range =
           cfg.tempMode === 'now'
             ? current
@@ -82,7 +85,7 @@ window.__ModuleLoader__.load({
                 ? deg(current.temperature)
                 : ''
 
-        // 无障碍标签随「胶囊」页的开关变化：只念真正显示出来的项。
+        // 无障碍标签随「胶囊」页的开关变化：只念真正显示出来的项
         const label = (() => {
           if (ready && current) {
             const parts = []
@@ -116,13 +119,13 @@ window.__ModuleLoader__.load({
               'aria-expanded': state.weatherOpen,
               'aria-label': `${T.title}：${label}`,
               title: label,
-              // 浏览器适配层提供激活回调（Firefox 下挂原生 click，Chromium 下走 React 合成事件）。
+              // 浏览器适配层提供激活回调（Firefox 下挂原生 click，Chromium 下走 React 合成事件）
               onClick: activate,
             },
             cfg.icon
               ? h('span', { className: 'qw-glyph' }, WeatherGlyph({ code: ready ? (current?.code ?? today?.code) : undefined, size: Math.round(cfg.fontSize * 15 / 12) }))
               : null,
-            // 未就绪时始终显示状态文案（加载中 / 未配置），不受「地区」开关影响。
+            // 未就绪时始终显示状态文案（加载中 / 未配置），不受「地区」开关影响
             ready
               ? cfg.place && place
                 ? h('span', { className: 'qw-place' }, place)

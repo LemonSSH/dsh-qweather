@@ -1,8 +1,4 @@
-/**
- * dsh-qweather Host 模块：qweather 工具的 11 个 action 报告。
- * 签名统一为 (state, settings, place, input)，各实现忽略不需要的参数；
- * runReport 负责 lookup 的分支、位置解析与提示附加。
- */
+// dsh-qweather Host 模块：qweather 工具的 11 个 action 报告
 import { QWeatherError } from './errors.js'
 import { API, POI_TYPE_LABEL, PRECIPITATION_LABEL } from './constants.js'
 import { cachedApi } from './request.js'
@@ -34,10 +30,10 @@ import { asText, asPositiveInt } from './settings.js'
 import { isApiGroupEnabled } from './constants.js'
 import { msg } from './texts.js'
 
-/** 参数夹取：非法 / 缺失用 fallback，结果限制在 [min, max]。 */
+// 参数夹取：非法 / 缺失用 fallback，结果限制在 [min, max]
 const clampInt = (value, fallback, max, min = 1) => Math.min(Math.max(asPositiveInt(value, fallback), min), max)
 
-/** 来源归因：v7 接口在 refer.sources，太阳辐射在 metadata.attributions。 */
+// 来源归因：v7 接口在 refer.sources，太阳辐射在 metadata.attributions
 const sourceLine = (body) => {
   const sources = Array.isArray(body?.refer?.sources)
     ? body.refer.sources
@@ -47,10 +43,10 @@ const sourceLine = (body) => {
   return sources.length ? `数据来源：${sources.join('、')}` : ''
 }
 
-/** 保留接口返回的原始本地时间（如 2021-02-06T03:48+08:00 → 02-06 03:48）。 */
+// 保留接口返回的原始本地时间（如 2021-02-06T03:48+08:00 → 02-06 03:48）
 const localStamp = (iso) => String(iso ?? '').replace('T', ' ').slice(5, 16)
 
-/** 付费 API 未开启时的统一拒绝文案。 */
+// 付费 API 未开启时的统一拒绝文案
 const requireGroup = (settings, key) => {
   if (isApiGroupEnabled(settings, key)) return
   throw new QWeatherError(msg('apiDisabled', { name: msg(`apiGroup.${key}`) }), 'API_DISABLED')
@@ -60,7 +56,7 @@ const cityLine = (item) =>
   `${item.id} ${item.name} ${[item.adm1, item.adm2].filter(Boolean).join('/')} ${item.lat},${item.lon} 时区${item.tz || '-'}`
 
 async function reportCurrent(state, settings, place) {
-  // 预警与实况彼此独立，并行请求省一个来回。
+  // 预警与实况彼此独立，并行请求省一个来回
   const alertsPromise = isApiGroupEnabled(settings, 'apiWarning') ? safeAlerts(state, settings, place) : Promise.resolve(null)
   const body = await fetchCurrent(state, settings, place)
   const condition = body?.condition ?? {}
@@ -170,14 +166,14 @@ async function reportAir(state, settings, place, input) {
   if (advice?.sensitivePopulation) lines.push(`敏感人群：${clip(advice.sensitivePopulation, 160)}`)
   const pollutants = airPollutantLine(body?.pollutants)
   if (pollutants) lines.push(pollutants)
-  // 归因要求：空气质量数据必须原样、完整地随数据展示 metadata.attributions，不得修改。
+  // 归因要求：空气质量数据必须原样、完整地随数据展示 metadata.attributions，不得修改
   for (const note of Array.isArray(body?.metadata?.attributions) ? body.metadata.attributions : []) {
     lines.push(`📌 ${note}`)
   }
   return lines.join('\n')
 }
 
-/** 空气质量小时预报：接口固定返回未来 24 小时，没有条数参数。 */
+// 空气质量小时预报：接口固定返回未来 24 小时，没有条数参数
 async function reportAirHourly(state, settings, place) {
   const body = await cachedApi(
     state,
@@ -202,7 +198,7 @@ async function reportAirHourly(state, settings, place) {
   return lines.join('\n')
 }
 
-/** 空气质量每日预报：接口固定返回未来 3 天。 */
+// 空气质量每日预报：接口固定返回未来 3 天
 async function reportAirDaily(state, settings, place, input) {
   const limit = clampInt(input.days, 3, 3)
   const body = await cachedApi(
@@ -231,7 +227,7 @@ function normalizeTypes(value) {
     : typeof value === 'string'
       ? value.split(',').map((item) => item.trim())
       : []
-  // 数值上下限由插件自己守住（DSH 0.4 的 JSON Schema 子集不支持 minimum/maximum）。
+  // 数值上下限由插件自己守住（DSH 0.4 的 JSON Schema 子集不支持 minimum/maximum）
   const valid = source.filter((item) => /^\d+$/.test(item) && Number(item) <= 16)
   return valid.length ? valid.join(',') : '0'
 }
@@ -308,7 +304,7 @@ async function reportAstro(state, settings, place, input) {
   lines.push(`月升 ${hourMinute(moon?.moonrise, place.tz)} · 月落 ${hourMinute(moon?.moonset, place.tz)}`)
   const phases = Array.isArray(moon?.moonPhase) ? moon.moonPhase : []
   if (phases.length) {
-    // 逐小时月相，取首、中、末三个采样点，名称和照明都一样时只留一条。
+    // 逐小时月相，取首、中、末三个采样点，名称和照明都一样时只留一条
     const samples = [phases[0], phases[Math.floor(phases.length / 2)], phases[phases.length - 1]]
     const seen = new Set()
     for (const phase of samples) {
@@ -349,7 +345,7 @@ async function reportSolar(state, settings, place, input) {
   return lines.join('\n')
 }
 
-/** 两点间大圆距离（公里），用来给周边 POI 排序展示。 */
+// 两点间大圆距离（公里），用来给周边 POI 排序展示
 function distanceKm(from, to) {
   const lat1 = Number(from?.lat)
   const lon1 = Number(from?.lon)
@@ -367,7 +363,7 @@ function normalizePoiType(input) {
   return /^tsta$/i.test(String(input.poiType ?? '').trim()) ? 'TSTA' : 'scenic'
 }
 
-/** distance 由调用方算好传入（nearby 排序时已经算过一遍），缺省表示未知、不显示距离段。 */
+// distance 由调用方算好传入（nearby 排序时已经算过一遍），缺省表示未知、不显示距离段
 function poiLine(item, distance) {
   const where = [item.adm1, item.adm2].filter(Boolean).join('/')
   const near = distance == null ? '' : `${round(distance, 1)} km · `
@@ -392,7 +388,7 @@ async function reportTopCity(state, settings, input) {
     number: count,
     lang: settings.apiLang,
   })
-  // 文档字段表把 topCityList 写成 object，示例与字段列表实际是数组。
+  // 文档字段表把 topCityList 写成 object，示例与字段列表实际是数组
   const list = Array.isArray(body?.topCityList) ? body.topCityList : []
   const lines = [`热门城市${range ? `（${range}）` : '（全球）'} · ${list.length} 个`]
   if (!list.length) {
@@ -441,7 +437,7 @@ async function reportPoiNearby(state, settings, place, input) {
     lines.push('该范围内没有匹配的地点，可以调大 radius（最大 50 公里）')
     return { location: place.name, text: lines.join('\n') }
   }
-  // 距离每个 POI 只算一次，排序与展示都复用这份结果。
+  // 距离每个 POI 只算一次，排序与展示都复用这份结果
   const ranked = list.map((item) => ({ item, distance: distanceKm(place, item) }))
   ranked.sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))
   for (const { item, distance } of ranked) lines.push(poiLine(item, distance))
@@ -461,7 +457,7 @@ async function reportLookup(state, settings, input) {
 }
 
 async function reportHistory(state, settings, place, input) {
-  // 时光机只接受 LocationID，且只覆盖最近 10 天（不含今天）。
+  // 时光机只接受 LocationID，且只覆盖最近 10 天（不含今天）
   if (!/^\d{4,}$/.test(String(place.id ?? ''))) {
     throw new QWeatherError(
       '时光机只支持 LocationID：请先用 action=lookup 查出城市的 id（如 101010100），或直接把 location 写成该 id',
@@ -501,13 +497,13 @@ async function reportHistory(state, settings, place, input) {
       `${hourMinute(hour.time, place.tz)} ${weatherEmoji(hour.icon)} ${hour.text ?? '-'} ${round(hour.temp)}°C 湿度${percent(hour.humidity)} ${windArrowFromName(hour.windDir) ? `${windArrowFromName(hour.windDir)} ` : ''}${hour.windDir ?? ''}${hour.windScale ?? '-'}级 降水${round(hour.precip, 1)}mm`,
     )
   }
-  // 时光机是 v7 接口，来源在 refer.sources，同样必须完整显示。
+  // 时光机是 v7 接口，来源在 refer.sources，同样必须完整显示
   const referSources = Array.isArray(body?.refer?.sources) ? body.refer.sources : []
   if (referSources.length) lines.push(`数据来源：${referSources.join('、')}`)
   return lines.join('\n')
 }
 
-/** 热带气旋（台风）：mode=list 列表 / track 实况与路径 / forecast 预报路径。 */
+// 热带气旋（台风）：mode=list 列表 / track 实况与路径 / forecast 预报路径
 async function reportCyclone(state, settings, input) {
   requireGroup(settings, 'apiCyclone')
   const mode = String(input.mode ?? 'list').toLowerCase()
@@ -571,7 +567,7 @@ async function reportCyclone(state, settings, input) {
   return lines.join('\n')
 }
 
-/** 潮汐：location 为潮汐观测站 LocationID（P 开头），date 为今天起未来 10 天。 */
+// 潮汐：location 为潮汐观测站 LocationID（P 开头），date 为今天起未来 10 天
 async function reportTide(state, settings, input) {
   requireGroup(settings, 'apiOcean')
   const query = asText(input.location) || settings.location
@@ -622,7 +618,7 @@ async function reportTide(state, settings, input) {
   return { location: stationId, text: lines.join('\n') }
 }
 
-/** 太阳辐射预报：路径参数 lat/lon（最多两位小数），可选 hours / interval / extra / localTime。 */
+// 太阳辐射预报：路径参数 lat/lon（最多两位小数），可选 hours / interval / extra / localTime
 async function reportRadiation(state, settings, place, input) {
   requireGroup(settings, 'apiSolarRadiation')
   const lat = Number(place.lat).toFixed(2)
@@ -674,7 +670,7 @@ async function reportRadiation(state, settings, place, input) {
   return lines.join('\n')
 }
 
-/** action → 报告函数。签名统一为 (state, settings, place, input)，各实现忽略不需要的参数。 */
+// action → 报告函数。签名统一为 (state, settings, place, input)，各实现忽略不需要的参数
 const REPORTERS = {
   current: reportCurrent,
   hourly: reportHourly,

@@ -1,27 +1,19 @@
-/**
- * dsh-qweather Host 模块：配置文件写入的人工确认与开发者校验。
- *
- * 规则：非插件开发者不得通过 AI Agent / 脚本让插件对配置文件做除读取外的任何操作。
- * - 界面通道：打开设置页时下发一次性令牌，随写请求回传，视为「人工点击」豁免。
- * - 其他通道：必须在 Host 进程内实时通过本机 gh 校验（数字用户编号 + 仓库权限，
- *   不采信可自行改名的 login 判据，也不做会话级缓存），通过后仍需浏览器界面
- *   对该次操作点一次确认，确认令牌一次性、限时。
- * - 校验后端不可用（未安装 / 未登录 / 断网）时 fail-closed：写全部拒绝，读取不受影响。
- */
+// 规则：非插件开发者不得通过 AI Agent / 脚本让插件对配置文件做除读取外的任何操作
+// - 界面通道：打开设置页时下发一次性令牌，随写请求回传，视为「人工点击」豁免
 import { randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { digestHex } from './primitives.js'
 import { msg } from './texts.js'
 
-/** 开发者允许列表：只认 GitHub 数字用户编号。 */
+// 开发者允许列表：只认 GitHub 数字用户编号
 const DEV_USER_IDS = Object.freeze([50974047])
-/** 权限判据仓库：owner / admin / maintain 视为开发者。 */
+// 权限判据仓库：owner / admin / maintain 视为开发者
 const DEV_REPO = 'LemonSSH/dsh-qweather'
 const GH_TIMEOUT_MS = 12_000
 const UI_TOKEN_TTL_MS = 15 * 60_000
 const CHALLENGE_TTL_MS = 120_000
-/** 三类状态表都有上限：反复拉取设置 / 提交写入不能把进程内存撑大。 */
+// 三类状态表都有上限：反复拉取设置 / 提交写入不能把进程内存撑大
 const MAX_UI_TOKENS = 64
 const MAX_CHALLENGES = 128
 const MAX_APPROVED = 128
@@ -47,14 +39,14 @@ function pruneExpired(map, now) {
   }
 }
 
-/** 写入并限制表长：Map 保持插入顺序，超限时淘汰最早的一条。 */
+// 写入并限制表长：Map 保持插入顺序，超限时淘汰最早的一条
 function putBounded(map, key, value, limit) {
   map.delete(key)
   map.set(key, value)
   while (map.size > limit) map.delete(map.keys().next().value)
 }
 
-/** 设置页打开时调用：签发界面通道令牌（同页多次保存可复用，过期即废）。 */
+// 设置页打开时调用：签发界面通道令牌（同页多次保存可复用，过期即废）
 export function issueUiToken(state) {
   const entry = gateState(state)
   const now = Date.now()
@@ -98,12 +90,8 @@ async function runGh(args) {
 
 let verification = null
 
-/**
- * 实时校验开发者身份（不缓存）：数字编号在允许列表内，且对判据仓库有管理/维护权限。
- * 并发请求共享同一次校验（不是会话缓存，校验结束即释放），避免一次批量写入
- * 拉起成串的 gh 子进程、并占用事件循环。
- * @returns {{ ok: boolean, id?: number, offline?: boolean, denied?: boolean }}
- */
+// 实时校验开发者身份（不缓存）：数字编号在允许列表内，且对判据仓库有管理/维护权限
+// 并发请求共享同一次校验（不是会话缓存，校验结束即释放），避免一次批量写入
 export function verifyDeveloper() {
   if (!verification) {
     verification = checkDeveloper().finally(() => {
@@ -130,7 +118,7 @@ export function actionDigest(action, body) {
   return digestHex(`${action}|${JSON.stringify(body ?? null)}`)
 }
 
-/** 创建（或复用同动作的）待确认挑战；返回挑战编号。 */
+// 创建（或复用同动作的）待确认挑战；返回挑战编号
 export function createChallenge(state, action, digest, devId) {
   const entry = gateState(state)
   pruneExpired(entry.challenges, Date.now())
@@ -152,7 +140,7 @@ export function listPending(state) {
   }))
 }
 
-/** 人工在界面按钮上通过 / 否决一个挑战；通过后进入一次性待消费区。 */
+// 人工在界面按钮上通过 / 否决一个挑战；通过后进入一次性待消费区
 export function resolveChallenge(state, id, accept) {
   const entry = gateState(state)
   const key = String(id ?? '')
@@ -163,7 +151,7 @@ export function resolveChallenge(state, id, accept) {
   return true
 }
 
-/** 重试时消费一次性批准；同一动作 + 同一开发者编号才算数。 */
+// 重试时消费一次性批准；同一动作 + 同一开发者编号才算数
 export function consumeApproved(state, id, digest, devId) {
   const entry = gateState(state)
   const key = String(id ?? '')
@@ -174,10 +162,7 @@ export function consumeApproved(state, id, digest, devId) {
   return true
 }
 
-/**
- * 配置写授权判定。headers 为小写键的请求头对象。
- * @returns {{ allow: true } | { allow: false, status: number, payload: object }}
- */
+// 配置写授权判定。headers 为小写键的请求头对象
 export async function authorizeConfigWrite(state, { headers, action, body }) {
   if (isValidUiToken(state, headers?.[UI_TOKEN_HEADER])) return { allow: true }
   const dev = await verifyDeveloper()

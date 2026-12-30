@@ -1,6 +1,4 @@
-/**
- * dsh-qweather Host 模块：qweather 工具定义。
- */
+// dsh-qweather Host 模块：qweather 工具定义
 import { OUTPUT_SCHEMA, enabledActions } from './constants.js'
 import { missingSettings } from './settings.js'
 import { buildBotSummary } from './bot.js'

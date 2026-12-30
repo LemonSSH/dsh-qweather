@@ -1,8 +1,4 @@
-/**
- * dsh-qweather Web UI 模块：全部界面样式。
- * 样式集中在单一 CSS 串里由浮窗/胶囊以 <style> 元素挂载，卸载即消失。
- * 改完本文件后 bump 主版本（入口的 CHUNKS_REV 随之变化），分块 URL 才会刷新。
- */
+// dsh-qweather Web UI 模块：全部界面样式
 window.__ModuleLoader__.load({
   id: '@LemonSSH/dsh-qweather',
   chunk: 'client.styles.js',
@@ -26,9 +22,9 @@ window.__ModuleLoader__.load({
 .qw-window-footer .qw-note{margin-right:auto}
 .qw-back{padding:0}
 .qw-body{display:flex;flex-direction:column;gap:9px;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:11px 12px 10px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-border-l2) transparent}
-.qw-body::-webkit-scrollbar{width:8px}
-.qw-body::-webkit-scrollbar-track{background:transparent}
-.qw-body::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border-radius:999px}
+.qw-body::-webkit-scrollbar,.qw-tab-panel::-webkit-scrollbar{width:8px}
+.qw-body::-webkit-scrollbar-track,.qw-tab-panel::-webkit-scrollbar-track{background:transparent}
+.qw-body::-webkit-scrollbar-thumb,.qw-tab-panel::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border-radius:999px}
 .qw-body::-webkit-scrollbar-thumb:hover{background:var(--dsw-alias-border-l1)}
 .qw-grip{position:absolute;right:3px;bottom:3px;width:13px;height:13px;cursor:nwse-resize;border-right:2px solid var(--dsw-alias-border-l2);border-bottom:2px solid var(--dsw-alias-border-l2);border-radius:0 0 3px 0;opacity:.85;touch-action:none}
 .qw-grip:hover{border-color:var(--dsw-alias-brand-primary);opacity:1}
@@ -128,7 +124,7 @@ window.__ModuleLoader__.load({
 .qw-body--fixed > .qw-head{flex:none;padding:11px 12px 9px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .qw-body--fixed{padding:0;overflow:hidden;display:flex;flex-direction:column}
 
-/* ===== 设置窗统一视觉系统：侧栏 / 卡片分区 / 统一行与控件 ===== */
+// ===== 设置窗统一视觉系统：侧栏 / 卡片分区 / 统一行与控件 =====
 .qw-window--settings{width:min(620px,calc(100vw - 20px));max-height:min(80vh,720px)}
 .qw-window--settings .qw-head{align-items:center;padding:12px 14px 11px;gap:10px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .qw-window--settings .qw-head-title{font-size:13px}
@@ -152,9 +148,6 @@ window.__ModuleLoader__.load({
 .qw-tabs--vertical .qw-tab[data-section="true"]{position:relative;margin-top:10px}
 .qw-tabs--vertical .qw-tab[data-section="true"]::after{content:"";position:absolute;left:4px;right:4px;top:-6px;height:1px;background:var(--dsw-alias-border-l1)}
 .qw-tab-panel{flex:1;min-width:0;overflow-y:auto;overflow-x:hidden;padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-border-l2) transparent}
-.qw-tab-panel::-webkit-scrollbar{width:8px}
-.qw-tab-panel::-webkit-scrollbar-track{background:transparent}
-.qw-tab-panel::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border-radius:999px}
 .qw-req{color:var(--dsw-alias-state-error-primary) !important;font-weight:600;margin-right:2px}
 .qw-note.qw-req-note{color:var(--dsw-alias-state-error-primary) !important}
 .qw-danger{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
@@ -173,12 +166,10 @@ window.__ModuleLoader__.load({
 .qw-setting{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
 .qw-setting-main{display:flex;align-items:flex-start;gap:7px;flex:1;min-width:0}
 .qw-setting-text{display:flex;flex-direction:column;gap:3px;min-width:0}
-.qw-setting-label{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);line-height:1.4}
-.qw-setting-hint{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-secondary)}
 .qw-setting-end{flex:none;display:inline-flex;align-items:center;gap:6px}
 .qw-field{display:grid;gap:5px;min-width:0}
-.qw-field-label{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);line-height:1.4}
-.qw-field-hint{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-secondary)}
+.qw-setting-label,.qw-field-label{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);line-height:1.4}
+.qw-setting-hint,.qw-field-hint{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-secondary)}
 .qw-hint-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .qw-sub-group{display:grid;gap:8px}
 .qw-row-left{display:flex;align-items:center;gap:6px;min-width:0}

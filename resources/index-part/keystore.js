@@ -1,9 +1,4 @@
-/**
- * dsh-qweather Host 模块：操作系统托管存储的适配层（不回退、不自动重建）。
- *
- * 所有后端故障统一转成带机器可读 code 的 QWeatherError，并附经清洗的 stderr 摘要；
- * 诊断日志只记录平台、工具、别名与 errno/status，绝不记录密钥、payload 或 stdout。
- */
+// 诊断日志只记录平台、工具、别名与 errno/status，绝不记录密钥、payload 或 stdout
 import { randomBytes } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { hostname, userInfo } from 'node:os'
@@ -89,10 +84,8 @@ function packageInstalled(manager, pkg) {
   return true
 }
 
-/**
- * Linux 凭据运行环境只读预检：按包管理器列出缺失的凭据包与修复命令。
- * 不读取密钥、stdout 或凭据条目，结果只含包管理器、包名与命令。
- */
+// Linux 凭据运行环境只读预检：按包管理器列出缺失的凭据包与修复命令
+// 不读取密钥、stdout 或凭据条目，结果只含包管理器、包名与命令
 export function linuxCredentialEnvironment(options = {}) {
   if (process.platform !== 'linux') {
     return { platform: process.platform, packageManager: null, missingPackages: [], installCommand: '', hint: '' }
@@ -137,7 +130,7 @@ function toolName() {
   return 'secret-tool'
 }
 
-/** 只取 stderr 的第一条有效行做诊断：绝不读 stdout（lookup 的 stdout 是密钥本身）。 */
+// 只取 stderr 的第一条有效行做诊断：绝不读 stdout（lookup 的 stdout 是密钥本身）
 function stderrDetail(stderr) {
   const line = String(stderr ?? '')
     .split(/\r?\n/)
@@ -150,7 +143,6 @@ function logVaultDiagnostic(facts) {
   try {
     console.warn('[dsh-qweather] keystore', JSON.stringify({ platform: process.platform, backend: backendName(), ...facts }))
   } catch {
-    // 诊断日志失败不影响主流程。
   }
 }
 
@@ -190,12 +182,6 @@ function commandFailure(op, result, file, alias = '') {
   return new QWeatherError(message, 'KEYSTORE_BACKEND_UNAVAILABLE')
 }
 
-/**
- * 返回结果判定。
- * missingStatus：该平台「条目不存在」的退出码；此时 stderr 必须为空才按缺失处理，
- * 因为 Linux 的 secret-tool 在 D-Bus / Secret Service 故障时常返回同样的 1，
- * 但会往 stderr 打印原因。把它当后端故障（fail-closed）才不会误报「凭据缺失」。
- */
 function checkResult(op, result, file, missingStatus = null, alias = '') {
   if (missingStatus !== null && result.status === missingStatus && !stderrDetail(result.stderr)) return false
   if (result.status !== 0) throw commandFailure(op, result, file, alias)
@@ -257,7 +243,6 @@ function normalizeStored(text) {
   return buf && buf.length === SECRET_BYTES ? buf : null
 }
 
-/** @returns {Buffer|null} 不存在返回 null；后端异常时抛出，上层按失败处理。 */
 export function readSecret(alias) {
   if (process.platform === 'win32') {
     const result = runCommand('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', WINDOWS_SCRIPT, 'read', alias], { alias })
@@ -266,7 +251,7 @@ export function readSecret(alias) {
   }
   if (process.platform === 'darwin') {
     const result = runCommand('security', ['find-generic-password', '-s', ENTRY_PREFIX, '-a', alias, '-w'], { alias })
-    // 44 = errSecItemNotFound（条目不存在）；其它非 0 视为后端异常，避免被误判为「凭据缺失」。
+    // 44 = errSecItemNotFound（条目不存在）；其它非 0 视为后端异常，避免被误判为「凭据缺失」
     if (checkResult('read', result, 'security', 44, alias)) return normalizeStored(result.stdout)
     return null
   }
@@ -318,13 +303,11 @@ export function newSecret() {
   return randomBytes(SECRET_BYTES)
 }
 
-/**
- * 只读能力探测：安装/启动凭据守护进程后无需重启插件即可重试。
- * 用永远不会写入的探针别名做一次 lookup，判断工具与后端是否可用，不返回任何密钥。
- */
+// 只读能力探测：安装/启动凭据守护进程后无需重启插件即可重试
+// 用永远不会写入的探针别名做一次 lookup，判断工具与后端是否可用，不返回任何密钥
 export function probeKeystore(options = {}) {
   const now = Date.now()
-  // cachedOnly：界面取详情时只复用启动链已探测的结果，不为读一次设置而同步起 PowerShell。
+  // cachedOnly：界面取详情时只复用启动链已探测的结果，不为读一次设置而同步起 PowerShell
   if (probeCache && (options.cachedOnly || (!options.force && now - probeCache.at < PROBE_TTL_MS))) return probeCache
   if (options.cachedOnly) return null
   const alias = `${ENTRY_PREFIX}:probe:${machineTag().hash.slice(0, 8)}`
