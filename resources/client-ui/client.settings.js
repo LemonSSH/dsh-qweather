@@ -527,6 +527,16 @@ window.__ModuleLoader__.load({
         const cardBody = (...children) => h('div', { className: 'qw-card-body' }, ...children)
         const cardBodyTight = (...children) => h('div', { className: 'qw-card-body qw-card-body--tight' }, ...children)
         const lead = (text) => h('div', { className: 'qw-card-lead' }, text)
+        /** 卡片标题 + 说明：与 settingRow 的标题/说明保持一致的 3px 间距和字号。 */
+        const cardIntro = (title, ...hints) =>
+          h(
+            'div',
+            { className: 'qw-setting-text' },
+            h('div', { className: 'qw-setting-label' }, title),
+            ...hints.filter(Boolean).map((hint, index) =>
+              h('div', { className: 'qw-setting-hint', key: `intro-${index}` }, hint),
+            ),
+          )
         const cardHead = (title, end = null) =>
           h('div', { className: 'qw-card-head' }, h('span', { className: 'qw-card-title' }, title), end)
 
@@ -793,20 +803,19 @@ window.__ModuleLoader__.load({
             boxRef: windowUi.boxRef,
             grip: windowUi.renderGrip(T.resize ?? 'Resize'),
             scroll: false,
-            // 维护页与关于页没有可保存的内容，底部条直接不渲染。
-            footer:
+            // 所有设置页统一保留底部条；维护页与关于页不显示保存按钮。
+            footer: h(
+              'div',
+              { className: 'qw-window-footer' },
+              status ? h('span', { className: 'qw-note' }, status) : null,
               state.tab === 'maintenance' || state.tab === 'about'
                 ? null
                 : h(
-                    'div',
-                    { className: 'qw-window-footer' },
-                    status ? h('span', { className: 'qw-note' }, status) : null,
-                    h(
-                      'button',
-                      { type: 'button', className: 'qw-button', 'data-primary': true, onClick: save, disabled: saving || !fields },
-                      T.save,
-                    ),
+                    'button',
+                    { type: 'button', className: 'qw-button', 'data-primary': true, onClick: save, disabled: saving || !fields },
+                    T.save,
                   ),
+            ),
           },
           h(
             'div',
@@ -1331,8 +1340,7 @@ window.__ModuleLoader__.load({
                     // 导入 / 导出：导出单份 .yml，导入后立即热更新。
                     card(
                       cardBody(
-                        h('div', { className: 'qw-setting-label' }, T.transferTitle),
-                        lead(T.transferHint),
+                        cardIntro(T.transferTitle, T.transferHint),
                         h(
                           'div',
                           { className: 'qw-file-row' },
@@ -1406,9 +1414,7 @@ window.__ModuleLoader__.load({
                     // 在线升级：只检查、不自动安装；安装请用 DSH 的插件管理器。
                     card(
                       cardBody(
-                        h('div', { className: 'qw-setting-label' }, T.updateTitle),
-                        lead(T.updateHint),
-                        lead(T.updateAuto),
+                        cardIntro(T.updateTitle, T.updateHint, T.updateAuto),
                         h(
                           'div',
                           { className: 'qw-file-row' },
@@ -1452,7 +1458,7 @@ window.__ModuleLoader__.load({
                     // 此处是归因说明链接与空气质量归因原文。
                     card(
                       cardBodyTight(
-                        h('div', { className: 'qw-setting-label' }, T.attributionTitle),
+                        cardIntro(T.attributionTitle),
                         aboutRow(
                           T.attributionLink,
                           h(
