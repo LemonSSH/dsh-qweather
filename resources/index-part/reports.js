@@ -1,6 +1,6 @@
 // dsh-qweather Host 模块：qweather 工具的 11 个 action 报告
 import { QWeatherError } from './errors.js'
-import { API, POI_TYPE_LABEL, PRECIPITATION_LABEL } from './constants.js'
+import { API, DEFAULTS, HISTORY_DAY_CHOICES, POI_TYPE_LABEL, PRECIPITATION_LABEL } from './constants.js'
 import { cachedApi } from './request.js'
 import { formatCoordinates, pointPath, queryCoordinates, lookupCity, notFound, resolveLocation, placeTitle } from './location.js'
 import { fetchAlerts, safeAlerts, alertLine, fetchCurrent, fetchHourly, fetchDaily, fetchAir, pickAirIndex } from './fetch.js'
@@ -457,20 +457,21 @@ async function reportLookup(state, settings, input) {
 }
 
 async function reportHistory(state, settings, place, input) {
-  // 时光机只接受 LocationID，且只覆盖最近 10 天（不含今天）
+  // 时光机只接受 LocationID，窗口与设置里的 historyDays 保持一致（不含今天）
   if (!/^\d{4,}$/.test(String(place.id ?? ''))) {
     throw new QWeatherError(
       '时光机只支持 LocationID：请先用 action=lookup 查出城市的 id（如 101010100），或直接把 location 写成该 id',
       'BAD_LOCATION',
     )
   }
+  const days = HISTORY_DAY_CHOICES.includes(Number(settings.historyDays)) ? Number(settings.historyDays) : DEFAULTS.historyDays
   const today = ymd(place.tz)
-  const earliest = ymdOffset(place.tz, -10)
+  const earliest = ymdOffset(place.tz, -days)
   const latest = ymdOffset(place.tz, -1)
   const requested = validDate(input.date) || latest
   if (requested >= today || requested < earliest) {
     throw new QWeatherError(
-      `时光机只提供最近 10 天（不含今天）的历史天气：date 需在 ${earliest}~${latest} 之间`,
+      `时光机只提供最近 ${days} 天（不含今天）的历史天气：date 需在 ${earliest}~${latest} 之间`,
       'BAD_DATE',
     )
   }

@@ -1,6 +1,7 @@
 // 直连 HTTP 小工具：只用 node 核心 http/https，不走任何代理
 import https from 'node:https'
 import { USER_AGENT } from './constants.js'
+import { isBlockedHostname } from './url-guard.js'
 
 // GeoIP 响应体上限：防止异常服务用超大响应耗尽内存
 const MAX_RESPONSE_BYTES = 64 * 1024
@@ -26,6 +27,17 @@ export function fetchDirect(url, { headers = {}, timeout = 5000 } = {}) {
     if (target.protocol !== 'https:') {
       reject(new Error('direct fetch requires https'))
       return
+    }
+    // 直连只访问内置公网 GeoIP 端点；即使 URL 来源于配置也拒绝本机 / 内网目标
+    if (isBlockedHostname(target.hostname)) {
+      reject(new Error('direct fetch blocked host'))
+      return
+    }
+    let settled = false
+    const finish = (fn, value) => {
+      if (settled) return
+      settled = true
+      fn(value)
     }
     const request = https.request(
       target,
@@ -53,7 +65,7 @@ export function fetchDirect(url, { headers = {}, timeout = 5000 } = {}) {
         })
         response.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8')
-          resolve({
+          finish(resolve, {
             ok: response.statusCode >= 200 && response.statusCode < 300,
             status: response.statusCode,
             headers: response.headers,
@@ -64,7 +76,7 @@ export function fetchDirect(url, { headers = {}, timeout = 5000 } = {}) {
       },
     )
     request.on('timeout', () => request.destroy(new Error('direct fetch timeout')))
-    request.on('error', reject)
+    request.on('error', (error) => finish(reject, error))
     request.end()
   })
 }

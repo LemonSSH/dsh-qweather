@@ -32,6 +32,10 @@ window.__ModuleLoader__.load({
     const listeners = new Set()
     let snapshotVersion = 0
     let inflight = null
+    let inflightForce = false
+    // 最近一次成功拿到摘要载荷的时刻：Host 缓存命中时 updatedAt 不变，
+    // 被动刷新仍需按此时间戳节流，避免 cacheMinutes > refreshMinutes 时每帧打接口
+    let lastSummaryFetchAt = 0
     let detecting = null
     let locateHint = ''
     let updateInflight = null
@@ -310,11 +314,12 @@ window.__ModuleLoader__.load({
     }
 
     // force=true 用于标题行的手动刷新：让 Host 丢弃摘要缓存、重建并推进 updatedAt
-    async function refresh(options) {
-      if (inflight) return inflight
+    function refresh(options) {
       const force = options === true || options?.force === true
+      if (inflight) return force && !inflightForce ? inflight.then(() => refresh(true)) : inflight
       store.pending = true
       notify()
+      inflightForce = force
       inflight = (async () => {
         try {
           const detected = store.detected.status === 'ok' ? store.detected.place : null
@@ -330,10 +335,10 @@ window.__ModuleLoader__.load({
           }
           if (force) params.push('force=1')
           const query = params.length ? `?${params.join('&')}` : ''
-          const response = await fetch(`/qweather/summary${query}`)
-          const payload = await response.json().catch(() => null)
-          if (!payload || typeof payload !== 'object') throw new Error(T.responseEmpty ?? 'empty response')
+          const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(15_000) : undefined
+          const payload = await callJson(`/qweather/summary${query}`, { signal })
           store.data = payload
+          lastSummaryFetchAt = Date.now()
           store.error = payload.ok === false ? String(payload.error ?? T.unavailable) : ''
           // 语言设置（含「跟随系统」）由 Host 解析后下发，变化时换一套文案
           const nextLang = typeof payload?.lang === 'string' ? payload.lang : ''
@@ -346,6 +351,7 @@ window.__ModuleLoader__.load({
         } finally {
           store.pending = false
           inflight = null
+          inflightForce = false
           notify()
         }
       })()
@@ -413,6 +419,7 @@ window.__ModuleLoader__.load({
       subscribe,
       useStore,
       refresh,
+      lastSummaryFetchAt: () => lastSummaryFetchAt,
       detectLocation,
       checkUpdate,
       startAutoUpdate,

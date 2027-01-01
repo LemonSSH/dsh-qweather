@@ -421,7 +421,7 @@ export function writeStore(path, raw) {
     throw new Error(msg('storeWriteFailed', { reason: safeErrorText(error) }))
   }
   // 半截文件等于读不出来等于设置全丢，所以先写临时文件再 rename 覆盖
-  const tmp = `${path}.tmp`
+  const tmp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
   try {
     writeFileSync(tmp, text, { encoding: 'utf8', mode: 0o600 })
     if (process.platform !== 'win32') {

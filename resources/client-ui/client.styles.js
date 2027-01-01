@@ -91,7 +91,6 @@ window.__ModuleLoader__.load({
 .qw-switch i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s ease}
 .qw-switch[data-on="true"] i{transform:translateX(16px)}
 .qw-switch:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
-.qw-row-between{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .qw-inline{display:inline-flex;align-items:center;gap:4px;min-width:0}
 .qw-polls{display:flex;flex-wrap:wrap;gap:5px}
 .qw-poll{display:inline-flex;align-items:baseline;gap:4px;padding:2px 7px;border-radius:999px;background:var(--dsw-alias-bg-layer-1);font-size:11px;font-variant-numeric:tabular-nums}
@@ -149,11 +148,9 @@ window.__ModuleLoader__.load({
 .qw-tabs--vertical .qw-tab[data-section="true"]::after{content:"";position:absolute;left:4px;right:4px;top:-6px;height:1px;background:var(--dsw-alias-border-l1)}
 .qw-tab-panel{flex:1;min-width:0;overflow-y:auto;overflow-x:hidden;padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-border-l2) transparent}
 .qw-req{color:var(--dsw-alias-state-error-primary) !important;font-weight:600;margin-right:2px}
-.qw-note.qw-req-note{color:var(--dsw-alias-state-error-primary) !important}
 .qw-danger{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
 .qw-danger:hover{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-bg-overlay)}
 .qw-paid{color:var(--dsw-alias-state-error-primary);font-weight:600}
-.qw-paid-confirm{display:grid;gap:6px;padding:8px 10px;border:1px solid var(--dsw-alias-state-error-primary);border-left:3px solid var(--dsw-alias-state-error-primary);border-radius:8px;font-size:11.5px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1)}
 .qw-tab{flex:1;padding:4px 8px;border:none;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}
 .qw-tab[data-active="true"]{background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-weight:600}
 .qw-form{display:grid;gap:10px;align-content:start}

@@ -97,7 +97,7 @@ window.__ModuleLoader__.load({
       function percentOf(value) {
         const parsed = Number(value)
         if (!Number.isFinite(parsed)) return '–'
-        return `${Math.round(parsed <= 1 ? parsed * 100 : parsed)}%`
+        return `${Math.round(parsed)}%`
       }
 
       // AQI 等级配色固定不变：提到闭包层建一次，胶囊每次渲染都直接索引

@@ -57,8 +57,11 @@ export async function lookupCity(state, settings, query) {
 // 避免一次网络抖动把定位钉死一整天
 // 统一 GeoIP 返回形状：地点名 / 区域 / 国家缺省为空串
 const geoPlace = (ip, lat, lon, city, region, country) => ({ ip, lat, lon, city, region, country })
-const GEOIP_TIMEOUT_MS = 5000
+const GEOIP_TIMEOUT_MS = 3000
 const GEOIP_TTL_MS = 86_400_000
+const GEOIP_MISS_TTL_MS = 30_000
+// 同一 key 的并发定位共享一次探测，避免多个接口同时打开时重复打 4 个 GeoIP 端点
+const geoIpInflight = new Map()
 
 // families 决定端点可用于哪一族；族由响应里的 ip 字段判定（含 ':' 即 IPv6），不依赖运行环境的协议栈偏好。ip-api.com 只走 IPv4，其余三家同时支持两族
 const GEOIP_ENDPOINTS = [
@@ -196,6 +199,19 @@ async function geoIpLookup(state, settings, family) {
   const key = `geoip:${provider}:${family}${proxy ? `:proxy:${proxy.kind}:${proxy.host}:${proxy.port}` : ''}`
   const hit = state.cache.get(key)
   if (hit && hit.expiresAt > Date.now()) return hit.value
+  if (geoIpInflight.has(key)) return geoIpInflight.get(key)
+  const promise = (async () => {
+    try {
+      return await probeGeoIp(state, settings, endpoints, key)
+    } finally {
+      geoIpInflight.delete(key)
+    }
+  })()
+  geoIpInflight.set(key, promise)
+  return promise
+}
+
+async function probeGeoIp(state, settings, endpoints, key) {
   for (const endpoint of endpoints) {
     // 直连优先：本机有直连出网时绝不把公网 IP 查询交给代理
     const attempts = [{ fetch: fetchDirect, viaProxy: false }]
@@ -225,6 +241,8 @@ async function geoIpLookup(state, settings, family) {
       }
     }
   }
+  // 全失败时短暂负面缓存：网络抖动期间别让每次刷新都重新等一遍所有端点超时
+  state.cache.set(key, { value: null, expiresAt: Date.now() + GEOIP_MISS_TTL_MS })
   return null
 }
 

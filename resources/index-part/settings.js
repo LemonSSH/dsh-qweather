@@ -23,13 +23,16 @@ import { parseProxyUrl, cleanProxyUrl, MAX_AUTH_LENGTH } from './proxy.js'
 import { keyPairPaths } from './store.js'
 
 // 跟随系统：用运行环境（Node/OS）的 locale 决定，中文再按字形分流
+let cachedSystemLang
 function systemLang() {
+  if (cachedSystemLang !== undefined) return cachedSystemLang
   try {
     const locale = Intl.DateTimeFormat().resolvedOptions().locale || 'zh'
-    return normalizeLocaleCode(locale) || 'zh'
+    cachedSystemLang = normalizeLocaleCode(locale) || 'zh'
   } catch {
-    return 'zh'
+    cachedSystemLang = 'zh'
   }
+  return cachedSystemLang
 }
 
 // 解析插件语言设置：auto 跟随系统；zh / zh-tw / 其他主语言代码直接使用，认不出的回退系统
@@ -43,8 +46,9 @@ export function resolveLang(value) {
 export function normalizeChoice(value, choices, fallback) {
   const parsed = Number(value)
   if (!Number.isFinite(parsed) || parsed <= 0) return fallback
-  if (choices.includes(parsed)) return parsed
-  return choices.reduce((best, option) => (Math.abs(option - parsed) < Math.abs(best - parsed) ? option : best), fallback)
+  const int = Math.floor(parsed)
+  if (choices.includes(int)) return int
+  return choices.reduce((best, option) => (Math.abs(option - int) < Math.abs(best - int) ? option : best), fallback)
 }
 
 export function normalizeRefreshMinutes(value) {

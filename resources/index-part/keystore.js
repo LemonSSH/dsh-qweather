@@ -243,7 +243,7 @@ function normalizeStored(text) {
   return buf && buf.length === SECRET_BYTES ? buf : null
 }
 
-export function readSecret(alias) {
+function readSecretBackend(alias) {
   if (process.platform === 'win32') {
     const result = runCommand('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', WINDOWS_SCRIPT, 'read', alias], { alias })
     if (checkResult('read', result, 'powershell.exe', 1, alias)) return normalizeStored(String(result.stdout ?? '').replace(/\s+/g, ''))
@@ -260,7 +260,23 @@ export function readSecret(alias) {
   return null
 }
 
+// 凭据后端（Windows 上每次调用都要同步起一个 PowerShell）在同一分钟内复用结果；
+// 写入 / 删除会即时失效，probeKeystore 用 fresh:true 绕过缓存做真实探测
+const SECRET_CACHE_TTL_MS = 60_000
+const secretCache = new Map()
+
+export function readSecret(alias, { fresh = false } = {}) {
+  if (!fresh) {
+    const hit = secretCache.get(alias)
+    if (hit && hit.expiresAt > Date.now()) return hit.value
+  }
+  const value = readSecretBackend(alias)
+  secretCache.set(alias, { value, expiresAt: Date.now() + SECRET_CACHE_TTL_MS })
+  return value
+}
+
 export function writeSecret(alias, secret) {
+  secretCache.delete(alias)
   const value = encodeLocal(secret)
   if (process.platform === 'win32') {
     const result = runCommand(
@@ -285,6 +301,7 @@ export function writeSecret(alias, secret) {
 }
 
 export function removeSecret(alias) {
+  secretCache.delete(alias)
   if (process.platform === 'win32') {
     const result = runCommand('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', WINDOWS_SCRIPT, 'delete', alias], { op: 'delete', alias })
     checkResult('delete', result, 'powershell.exe', null, alias)
@@ -313,7 +330,7 @@ export function probeKeystore(options = {}) {
   const alias = `${ENTRY_PREFIX}:probe:${machineTag().hash.slice(0, 8)}`
   let result
   try {
-    readSecret(alias)
+    readSecret(alias, { fresh: true })
     result = { available: true, backend: backendName(), tool: toolName(), code: null, reason: null, at: now }
   } catch (error) {
     const env = process.platform === 'linux'

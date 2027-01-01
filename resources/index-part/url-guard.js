@@ -66,6 +66,9 @@ export function isBlockedHostname(hostname, { allowFakeIp = false } = {}) {
   if (WILDCARD_DOMAINS.has(labels.slice(-2).join('.'))) return true
   // 通配 DNS 常见 `127.0.0.1.nip.io` 式写法：域名里嵌了 IPv4 字面量
   if (/\d{1,3}(?:\.\d{1,3}){3}/.test(host)) return true
+  // 十进制 / 十六进制整数形式的内网 IP（如 2130706433.example.com、0x7f000001.example.com）
+  // 交由 DNS 解析守卫兜底之外，在字面量层一并拒绝
+  if (labels.some((label) => /^(?:\d{7,10}|0x[0-9a-f]{7,8})$/i.test(label))) return true
   return false
 }
 

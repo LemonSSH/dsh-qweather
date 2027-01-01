@@ -25,7 +25,7 @@ window.__ModuleLoader__.load({
         distanceKm,
         placeSub,
       } = format
-      const { QWEATHER_HOME_URL, QWEATHER_ATTRIBUTION_URL, delay } = meta
+      const { QWEATHER_HOME_URL, QWEATHER_ATTRIBUTION_URL } = meta
 
       // 以下辅助只捕获装配期的稳定引用，提到组件外建一次，免得小窗每次重渲染（每次 store 通知都会）重新分配这些闭包
       const isParticle = (item) => /^pm/i.test(String(item?.code ?? item?.name ?? ''))
@@ -54,7 +54,7 @@ window.__ModuleLoader__.load({
       // 风向 + 风力：风级后缀随语言变化，读取的是装配后的最新文案字典
       const windText = (wind, scale) => `${wind ?? '–'}${scale ? `${scale}${T.windScaleSuffix ?? ''}` : ''}`
 
-      // 降水显示：有量先报量、再报概率；都没有时明确写「无降水」，不再用 0 mm 或湿度冒充
+      // 降水文本：有量先报量、再报概率；都没有时明确写「无降水」，不用 0 mm 或湿度冒充降水
       const precipText = (amount, pop, type) => {
         const value = Number(amount)
         const chance = Number(pop)
@@ -106,8 +106,7 @@ window.__ModuleLoader__.load({
             body: JSON.stringify({ location: target }),
           })
           if (!result.ok) return
-          await delay(1600)
-          await refresh()
+          await refresh(true)
           patch({ detectedDismissed: true })
         } catch {
           // 保存失败时保留提示，用户可以再点一次
@@ -443,12 +442,21 @@ window.__ModuleLoader__.load({
                           className: 'qw-hour',
                           key: `${hour.time}-${index}`,
                           'data-now': hour.now ? 'true' : undefined,
-                          title: `${hour.time} ${hour.text} ${deg(hour.temp)} ${T.humidity}${percentOf(hour.humidity)} ${windText(hour.wind, hour.windScale)} ${T.precip} ${precipText(hour.precip, hour.pop)}`,
+                          title: `${hour.time} ${hour.text} ${deg(hour.temp)} ${T.humidity}${percentOf(hour.humidity)} ${windText(hour.wind, hour.windScale)} ${precipCell(hour.precip, hour.pop)}`,
                         },
                         h('span', { className: 'qw-muted' }, hour.time),
                         WeatherGlyph({ code: hour.code, size: 18 }),
                         h('b', null, deg(hour.temp)),
-                        h('span', { className: 'qw-muted' }, hour.pop > 0 ? percentOf(hour.pop) : percentOf(hour.humidity)),
+                        // 列尾小字：有降水概率时显示概率，否则显示湿度（湿度本身是独立气象信息，不是降水替身）
+                        h(
+                          'span',
+                          { className: 'qw-muted' },
+                          hour.pop > 0
+                            ? percentOf(hour.pop)
+                            : Number.isFinite(Number(hour.humidity))
+                              ? percentOf(hour.humidity)
+                              : '',
+                        ),
                       ),
                     ),
                 ),
@@ -616,10 +624,10 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'qw-polls' },
-                  current && Number.isFinite(Number(current.uvIndex))
+                  current && current.uvIndex !== null && current.uvIndex !== undefined && current.uvIndex !== '' && Number.isFinite(Number(current.uvIndex))
                     ? poll(T.uvNow, String(current.uvIndex), uvLevel(current.uvIndex))
                     : null,
-                  today && Number.isFinite(Number(today.uvMax))
+                  today && today.uvMax !== null && today.uvMax !== undefined && today.uvMax !== '' && Number.isFinite(Number(today.uvMax))
                     ? poll(T.uvPeak, String(today.uvMax), uvLevel(today.uvMax))
                     : null,
                   maxHourlyUv !== null && maxHourlyUv !== Number(today?.uvMax)

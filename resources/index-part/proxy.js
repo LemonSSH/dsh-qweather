@@ -223,6 +223,8 @@ function readExact(socket, size, timeout) {
     const chunks = []
     let received = 0
     let settled = false
+    // 单步的 idle 超时之外再加总时长上限：多步握手不能靠每步重置超时无限拖延
+    const deadline = Date.now() + timeout
     const cleanup = () => {
       socket.off('data', onData)
       socket.off('end', onEnd)
@@ -245,6 +247,10 @@ function readExact(socket, size, timeout) {
       if (buffer.length > size) pendingHandshakeBytes.set(socket, buffer.subarray(size))
     }
     const onData = (chunk) => {
+      if (Date.now() > deadline) {
+        fail(networkError('ETIMEDOUT', 'proxy handshake timeout'))
+        return
+      }
       chunks.push(chunk)
       received += chunk.length
       finishIfReady()

@@ -101,7 +101,6 @@ window.__ModuleLoader__.load({
       QWEATHER_ATTRIBUTION_URL: 'https://developer.qweather.com/attribution.html',
 
       // 保存/重置后稍等再重取，给 Host 端缓存换血留出时间
-      delay: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
     }
   },
 })

@@ -123,8 +123,14 @@ function fromInt128(value) {
   return Buffer.from(value.toString(16).padStart(32, '0'), 'hex')
 }
 
-// 性能优化：预计算按字节的查表层，每块只做查表与异或，避免逐位迭代
+// 性能优化：预计算按字节的查表层，每块只做查表与异或，避免逐位迭代；
+// 同一子密钥串的查表层在进程内复用，避免每次封包重建 16×256 张表
+const TABLE_CACHE_LIMIT = 16
+const tableCache = new Map()
+
 function buildTable(h) {
+  const cached = tableCache.get(h)
+  if (cached) return cached
   const shifts = new Array(128)
   let v = h
   for (let i = 0; i < 128; i++) {
@@ -142,6 +148,8 @@ function buildTable(h) {
     }
     table[p] = row
   }
+  if (tableCache.size >= TABLE_CACHE_LIMIT) tableCache.delete(tableCache.keys().next().value)
+  tableCache.set(h, table)
   return table
 }
 

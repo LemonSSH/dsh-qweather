@@ -41,6 +41,13 @@ function packOf(lang) {
   return loadPack(lang) ?? loadPack(FALLBACK_LANG) ?? { msg: {}, codes: {} }
 }
 
+let fallbackPack = null
+
+function fallback() {
+  if (!fallbackPack) fallbackPack = loadPack(FALLBACK_LANG) ?? { msg: {}, codes: {} }
+  return fallbackPack
+}
+
 // 由入口在挂载、保存、重置后调用：与界面文案用的是同一个语言设置
 export function setMessagesLang(next) {
   currentLang = safeLang(next)
@@ -55,13 +62,13 @@ function fill(text, params) {
 // 取一条提示语：当前语言 → zh → 键名本身
 export function msg(key, params) {
   const current = packOf(currentLang)
-  const text = current.msg[key] ?? loadPack(FALLBACK_LANG)?.msg?.[key] ?? key
+  const text = current.msg[key] ?? fallback().msg[key] ?? key
   return fill(text, params)
 }
 
 // 和风接口错误码的解释文案（codes 段），取不到返回 null，由调用方兜底
 export function codeMessage(code) {
   const current = packOf(currentLang)
-  const value = current.codes[String(code)] ?? loadPack(FALLBACK_LANG)?.codes?.[String(code)]
+  const value = current.codes[String(code)] ?? fallback().codes[String(code)]
   return value ?? null
 }

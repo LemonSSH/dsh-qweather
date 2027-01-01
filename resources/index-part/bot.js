@@ -31,6 +31,19 @@ export async function buildBotSummary(state, settings, input = {}) {
   if (Array.isArray(summary.missing) && summary.missing.length) payload.missing = summary.missing
   if (summary.error) payload.error = summary.error
   if (summary.needsLocation) payload.needsLocation = true
-  // JSON 不能表示 NaN；做一次安全序列化，保证 data 与 text 里的 JSON 完全一致
-  return JSON.parse(JSON.stringify(payload))
+  // JSON 不能表示 NaN 与 Infinity；把非有限数值归一为 null，避免整份载荷序列化失败
+  const clean = (value) => {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null
+    if (Array.isArray(value)) return value.map(clean)
+    if (value && typeof value === 'object') {
+      const out = {}
+      for (const [key, item] of Object.entries(value)) {
+        const normalized = clean(item)
+        if (normalized !== undefined) out[key] = normalized
+      }
+      return out
+    }
+    return value
+  }
+  return clean(payload)
 }

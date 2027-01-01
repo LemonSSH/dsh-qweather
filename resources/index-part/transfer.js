@@ -29,15 +29,15 @@ function exportValues(settings) {
 // 导出：返回设置文件内容，由界面触发下载
 export async function exportSettings({ settings, store, state }) {
   try {
-    // 设置文件当前读不出来时不能拿内存值冒充用户设置
-    const live = store?.path ? readStore(store.path) : null
-    if (live?.error) return { ok: false, error: msg('exportFailed', { reason: live.error }) }
     const raw = exportValues(settings)
     // 设置没变时复用刚生成的文件：用户再点一次导出，不会重复下载同一份内容
     const signature = digestHex(JSON.stringify(raw))
     if (state?.lastExport && state.lastExport.signature === signature && Date.now() - state.lastExport.at < EXPORT_REUSE_MS) {
       return state.lastExport.result
     }
+    // 设置文件当前读不出来时不能拿内存值冒充用户设置
+    const live = store?.path ? readStore(store.path) : null
+    if (live?.error) return { ok: false, error: msg('exportFailed', { reason: live.error }) }
     const yml = buildExport(raw)
     const result = {
       ok: true,

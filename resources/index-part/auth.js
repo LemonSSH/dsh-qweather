@@ -8,10 +8,15 @@ import { msg } from './texts.js'
 
 const b64url = (buffer) => Buffer.from(buffer).toString(CODEC_URL)
 
+// JWT 最短 5 分钟：和风控制台要求 iat 不早于当前 30 秒，过短 TTL 会导致每次请求都重签
+const MIN_TOKEN_TTL_SECONDS = 300
+
 // 丢弃当前 JWT，下次调用重新签名（私钥缓存保留）
 export function forgetToken(state) {
   state.token = ''
   state.tokenExpiresAt = 0
+  state.tokenPromise = null
+  state.tokenEpoch = (state.tokenEpoch || 0) + 1
 }
 
 // 凭据变更 / 重置后丢弃签名与私钥缓存
@@ -71,19 +76,34 @@ export async function loadPrivateKey(state, settings) {
   return key
 }
 
-export async function accessToken(state, settings) {
+export function accessToken(state, settings) {
   const now = Math.floor(Date.now() / 1000)
-  if (state.token && state.tokenExpiresAt > now + 120) return state.token
-  const key = await loadPrivateKey(state, settings)
-  const issuedAt = now - 30
-  const expiresAt = issuedAt + settings.tokenTtlSeconds
-  const header = b64url(JSON.stringify({ alg: 'EdDSA', kid: settings.keyId }))
-  const claims = { sub: settings.projectId, iat: issuedAt, exp: expiresAt }
-  if (settings.developerId) claims.iss = settings.developerId
-  const payload = b64url(JSON.stringify(claims))
-  const signingInput = `${header}.${payload}`
-  const signature = b64url(sign(null, Buffer.from(signingInput), key))
-  state.token = `${signingInput}.${signature}`
-  state.tokenExpiresAt = expiresAt
-  return state.token
+  if (state.token && state.tokenExpiresAt > now + 120) return Promise.resolve(state.token)
+  // 首次汇总会并发拉多个接口：合并同一次签名，避免重复读取私钥与重复签发
+  if (state.tokenPromise) return state.tokenPromise
+  const epoch = state.tokenEpoch || 0
+  const ttl = Math.max(MIN_TOKEN_TTL_SECONDS, Number(settings.tokenTtlSeconds) || MIN_TOKEN_TTL_SECONDS)
+  const promise = loadPrivateKey(state, settings)
+    .then((key) => {
+      const issuedAt = now - 30
+      const expiresAt = issuedAt + ttl
+      const header = b64url(JSON.stringify({ alg: 'EdDSA', kid: settings.keyId }))
+      const claims = { sub: settings.projectId, iat: issuedAt, exp: expiresAt }
+      if (settings.developerId) claims.iss = settings.developerId
+      const payload = b64url(JSON.stringify(claims))
+      const signingInput = `${header}.${payload}`
+      const signature = b64url(sign(null, Buffer.from(signingInput), key))
+      const token = `${signingInput}.${signature}`
+      // 签名期间若发生凭据变更 / 401 失效，丢弃这次过期结果
+      if ((state.tokenEpoch || 0) === epoch) {
+        state.token = token
+        state.tokenExpiresAt = expiresAt
+      }
+      return token
+    })
+    .finally(() => {
+      if (state.tokenPromise === promise) state.tokenPromise = null
+    })
+  state.tokenPromise = promise
+  return promise
 }

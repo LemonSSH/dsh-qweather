@@ -12,7 +12,7 @@ window.__ModuleLoader__.load({
       const { importSettings: importSettingsFile, exportSettings: exportSettingsFile } = transfer
       const { FloatingWindow, useWindowChrome } = browser
       const { GitHubIcon, PinIcon } = icons
-      const { REFRESH_FALLBACK, PLUGIN_VERSION, PLUGIN_STAGE, PLUGIN_AUTHOR, PLUGIN_REPO, QWEATHER_ATTRIBUTION_URL, delay } = meta
+      const { REFRESH_FALLBACK, PLUGIN_VERSION, PLUGIN_STAGE, PLUGIN_AUTHOR, PLUGIN_REPO, QWEATHER_ATTRIBUTION_URL } = meta
 
       const EMPTY_FIELDS = {
         apiHost: '',
@@ -90,15 +90,17 @@ window.__ModuleLoader__.load({
           body: payload === undefined ? '{}' : JSON.stringify(payload),
         })
 
-      const GATE_ACTION_LABELS = {
-        'settings.save': T.gateActionSave,
-        'settings.import': T.gateActionImport,
-        'settings.reset': T.gateActionReset,
-        'store.resetCredentials': T.gateActionCredReset,
-        'keys.generate': T.gateActionKeygen,
-        'keys.import': T.gateActionKeyImport,
-        'usage.continue': T.gateActionUsageContinue,
+      // 文案字典是运行时整份替换的：查表必须按当前 T 动态取，不能在装配时冻结旧值
+      const GATE_ACTION_KEYS = {
+        'settings.save': 'gateActionSave',
+        'settings.import': 'gateActionImport',
+        'settings.reset': 'gateActionReset',
+        'store.resetCredentials': 'gateActionCredReset',
+        'keys.generate': 'gateActionKeygen',
+        'keys.import': 'gateActionKeyImport',
+        'usage.continue': 'gateActionUsageContinue',
       }
+      const gateActionLabel = (action) => T[GATE_ACTION_KEYS[action]] ?? action
 
       // 外链兜底：只接受无用户信息的 https 绝对地址，避免远端升级索引塞入危险协议或伪装域名
       const safeReleaseUrl = (value) => {
@@ -156,6 +158,19 @@ window.__ModuleLoader__.load({
         const openRef = React.useRef(open)
         openRef.current = open
         const updateState = state.update ?? { busy: false, result: null, error: '', checkedAt: 0 }
+        // 临时状态复位定时器统一登记，组件卸载时一并清理
+        const timersRef = React.useRef(new Set())
+        const later = (fn, ms) => {
+          const id = window.setTimeout(() => {
+            timersRef.current.delete(id)
+            fn()
+          }, ms)
+          timersRef.current.add(id)
+        }
+        React.useEffect(() => () => {
+          for (const id of timersRef.current) window.clearTimeout(id)
+          timersRef.current.clear()
+        }, [])
 
         const loadDetail = React.useCallback(async () => {
           const epoch = fieldsEpoch.current
@@ -169,18 +184,18 @@ window.__ModuleLoader__.load({
                 httpProxyClearPassword: false,
                 socks5ProxyClearPassword: false,
               })
+              // 界面通道凭据：之后的写请求带上它，人工点击不再触发额外门槛
+              setUiToken(payload.uiToken)
+              setDetail(payload)
+              setOptionChoices((prev) => {
+                const next = {}
+                for (const key of Object.keys(prev)) {
+                  const incoming = payload[key === 'choices' ? 'refreshChoices' : key]
+                  next[key] = Array.isArray(incoming) && incoming.length ? incoming : prev[key]
+                }
+                return next
+              })
             }
-            // 界面通道凭据：之后的写请求带上它，人工点击不再触发额外门槛
-            setUiToken(payload.uiToken)
-            setDetail(payload)
-            setOptionChoices((prev) => {
-              const next = {}
-              for (const key of Object.keys(prev)) {
-                const incoming = payload[key === 'choices' ? 'refreshChoices' : key]
-                next[key] = Array.isArray(incoming) && incoming.length ? incoming : prev[key]
-              }
-              return next
-            })
           } catch {
             if (openRef.current && fieldsEpoch.current === epoch) setFields({ ...EMPTY_FIELDS })
           }
@@ -350,7 +365,7 @@ window.__ModuleLoader__.load({
         const resetLocalCreds = async () => {
           if (!keyResetState.armed) {
             setKeyResetState({ busy: false, label: T.storeKeyResetConfirm, armed: true })
-            window.setTimeout(() => setKeyResetState((current) => (current.armed ? { busy: false, label: '', armed: false } : current)), 4000)
+            later(() => setKeyResetState((current) => (current.armed ? { busy: false, label: '', armed: false } : current)), 4000)
             return
           }
           setKeyResetState({ busy: true, label: T.resetting, armed: false })
@@ -358,9 +373,8 @@ window.__ModuleLoader__.load({
             const result = await postJson('/qweather/store/reset-credentials')
             if (result.ok) {
               setKeyResetState({ busy: false, label: T.storeKeyResetDone, armed: false })
-              await delay(1600)
+              await refresh(true)
               await loadDetail()
-              await refresh()
             } else {
               setKeyResetState({ busy: false, label: String(result.error ?? T.unavailable), armed: false })
             }
@@ -388,7 +402,7 @@ window.__ModuleLoader__.load({
             .filter(([name]) => !String(fields[name] ?? '').trim())
             .map(([, label]) => label)
           // 私钥同样是必填：看 Host 实时回报的目录状态（导入或生成后即可通过）
-          if (!detail?.hasPrivateKey && !String(fields.publicKeyFingerprint ?? detail?.publicKeyFingerprint ?? '').trim()) missing.push(T.privateKey)
+          if (!detail?.hasPrivateKey) missing.push(T.privateKey)
           if (missing.length) {
             setStatus(`${T.requiredMissing}：${missing.join('、')}`)
             return
@@ -409,8 +423,7 @@ window.__ModuleLoader__.load({
             const result = await postJson('/qweather/settings', payload)
             if (result.ok) {
               setStatus(T.saved)
-              await delay(1600)
-              await refresh()
+              await refresh(true)
               // 保存成功直接回到天气小窗，不用再手动关设置
               setSettingsOpen(false)
               setWeatherOpen(true)
@@ -439,7 +452,7 @@ window.__ModuleLoader__.load({
           } catch (cause) {
             setCacheState({ busy: false, label: cause?.message ?? String(cause) })
           }
-          window.setTimeout(() => setCacheState({ busy: false, label: '' }), 2500)
+          later(() => setCacheState({ busy: false, label: '' }), 2500)
         }
 
         // 在系统文件管理器里打开设置目录：界面不再显示文件路径，要看细节就直接进目录
@@ -451,14 +464,14 @@ window.__ModuleLoader__.load({
           } catch (cause) {
             setDirState({ busy: false, label: cause?.message ?? String(cause) })
           }
-          window.setTimeout(() => setDirState({ busy: false, label: '' }), 2500)
+          later(() => setDirState({ busy: false, label: '' }), 2500)
         }
 
         const resetSettings = async () => {
           if (!resetState.armed) {
             // 第一次点击只变成确认提示，4 秒内再点一次才真的重置
             setResetState({ busy: false, label: T.resetConfirm, armed: true })
-            window.setTimeout(() => setResetState((current) => (current.armed ? { busy: false, label: '', armed: false } : current)), 4000)
+            later(() => setResetState((current) => (current.armed ? { busy: false, label: '', armed: false } : current)), 4000)
             return
           }
           setResetState({ busy: true, label: T.resetting, armed: false })
@@ -466,9 +479,8 @@ window.__ModuleLoader__.load({
             const result = await postJson('/qweather/settings/reset')
             if (result.ok) {
               setResetState({ busy: false, label: T.resetDone, armed: false })
-              await delay(1600)
+              await refresh(true)
               await loadDetail()
-              await refresh()
             } else {
               setResetState({ busy: false, label: String(result.error ?? T.unavailable), armed: false })
             }
@@ -487,7 +499,6 @@ window.__ModuleLoader__.load({
           const result = await importSettingsFile(files)
           if (result.ok) {
             await loadDetail()
-            await refresh()
           }
           setTransferState({
             busy: false,
@@ -855,7 +866,7 @@ window.__ModuleLoader__.load({
                         h(
                           'div',
                           { className: 'qw-banner-actions', key: item.id },
-                          h('span', null, GATE_ACTION_LABELS[item.action] ?? item.action),
+                          h('span', null, gateActionLabel(item.action)),
                           h('button', { type: 'button', className: 'qw-button', onClick: () => gateDecide(item.id, true) }, T.gateAllow),
                           h('button', { type: 'button', className: 'qw-button qw-danger', onClick: () => gateDecide(item.id, false) }, T.gateDeny),
                         ),
@@ -1401,19 +1412,16 @@ window.__ModuleLoader__.load({
                                 !updateState.result.unreachable && updateState.result.latestVersion
                                   ? h('span', { key: 'latest' }, `${T.updateLatest}: ${updateState.result.latestVersion}`)
                                   : null,
-                                updateState.result.available && safeReleaseUrl(updateState.result.url)
-                                  ? h(
-                                      'a',
-                                      {
-                                        key: 'release',
-                                        className: 'qw-link',
-                                        href: safeReleaseUrl(updateState.result.url),
-                                        target: '_blank',
-                                        rel: 'noreferrer noopener',
-                                      },
-                                      T.updateOpenRelease,
-                                    )
-                                  : null,
+                                (() => {
+                                  const url = updateState.result.available ? safeReleaseUrl(updateState.result.url) : ''
+                                  return url
+                                    ? h(
+                                        'a',
+                                        { key: 'release', className: 'qw-link', href: url, target: '_blank', rel: 'noreferrer noopener' },
+                                        T.updateOpenRelease,
+                                      )
+                                    : null
+                                })(),
                               ],
                               null,
                               updateState.result.available ? 'info' : '',

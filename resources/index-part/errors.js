@@ -10,7 +10,9 @@ export class QWeatherError extends Error {
 // 避免 node:fs 的 EACCES/ENOENT 把用户目录或 profile 路径经界面外泄
 export function safeErrorText(error) {
   return String(error?.message ?? error ?? '')
+    .replace(/file:\/\/[^\s"'<>]+/gi, '<path>')
     .replace(/[A-Za-z]:[\\/][^\s"'<>]+|\\\\[^\s"'<>]+/g, '<path>')
+    .replace(/\b[A-Za-z]:[^\s"'<>\\/]+/g, '<path>')
     .replace(/(^|\s)\/[^\s"'<>]+/g, '$1<path>')
     .replace(/[\r\n]+/g, ' ')
     .trim()

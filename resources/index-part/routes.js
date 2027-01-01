@@ -44,7 +44,7 @@ import { buildBotSummary } from './bot.js'
 import { locatePlace, locateFailureHint } from './location.js'
 import { checkUpdate } from './update.js'
 import { msg, setMessagesLang } from './texts.js'
-import { usageSnapshot, usageNotice, fetchStats24h, setContinueUsage, reminderThreshold } from './usage.js'
+import { usageSnapshot, usageNotice, maybeSyncUsage, setContinueUsage, reminderThreshold } from './usage.js'
 import { BASIC_QUOTA } from './constants.js'
 
 const ORIGIN = 'http://127.0.0.1'
@@ -508,6 +508,8 @@ async function generateKeyPair(overwrite, hooks = {}) {
   try {
     fingerprint = fingerprintFromPrivateKey(createPrivateKey(material.privateKey))
   } catch {
+    await restoreKeyFile(pair.private, previous?.private ?? null, 0o600)
+    await restoreKeyFile(pair.public, previous?.public ?? null, 0o644)
     return { ok: false, error: msg('keyGenerateFailed', { reason: msg('formatInvalid') }) }
   }
 
@@ -631,6 +633,23 @@ function openStoreDirectory(store) {
   })
 }
 
+// 需要开发者身份门槛的写入型 POST 路由统一表，避免 9 段重复样板
+const GATED_POST_ROUTES = {
+  '/qweather/settings': ['settings.save', (body, ctx) => saveSettings(body, ctx)],
+  '/qweather/settings/export': ['settings.export', (body, ctx) => exportSettings({ ...ctx })],
+  '/qweather/settings/import': ['settings.import', (body, ctx) => importSettings(body, ctx)],
+  '/qweather/cache/clear': ['cache.clear', (_body, ctx) => {
+    const cleared = ctx.state.cache.size
+    ctx.state.cache.clear()
+    return { ok: true, cleared }
+  }],
+  '/qweather/store/open': ['store.open', (_body, ctx) => openStoreDirectory(ctx.store)],
+  '/qweather/settings/reset': ['settings.reset', (_body, ctx) => resetSettings(ctx)],
+  '/qweather/store/reset-credentials': ['store.resetCredentials', (_body, ctx) => resetLocalCredentials(ctx)],
+  '/qweather/keys/generate': ['keys.generate', (body, ctx) => generateKeyPair(body.overwrite === true, ctx)],
+  '/qweather/keys/import': ['keys.import', (body, ctx) => importKeyPair(body, ctx)],
+}
+
 export function routeHandler(settings, state, store) {
   return async (request, response, peer) => {
     // DSH 路由准入的纵深防御：WebServer 对 auth: 'required' 的路由只会传入存活 Peer
@@ -723,7 +742,7 @@ export function routeHandler(settings, state, store) {
         return sendJson(response, 200, await settingsDetail(state, settings, store))
       }
       if (request.method === 'GET' && pathname === '/qweather/usage') {
-        const stats = await fetchStats24h(state, settings)
+        const stats = (await maybeSyncUsage(state, settings, { force: url.searchParams.get('force') === '1' })) ?? { ok: false }
         const snapshot = usageSnapshot(state, settings)
         return sendJson(response, 200, { ...snapshot, stats, reminderThreshold: reminderThreshold(settings), remind: stats.remind === true })
       }
@@ -745,63 +764,12 @@ export function routeHandler(settings, state, store) {
         const handled = resolveChallenge(state, body.id, body.accept === true)
         return sendJson(response, 200, { ok: handled })
       }
-      if (request.method === 'POST' && pathname === '/qweather/settings') {
-        const patch = await readJsonBody(request)
-        const decision = await gate('settings.save', patch)
-        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
-        return sendJson(response, 200, await saveSettings(patch, { state, settings, store }))
-      }
-      if (request.method === 'POST' && pathname === '/qweather/settings/export') {
+      if (request.method === 'POST' && Object.prototype.hasOwnProperty.call(GATED_POST_ROUTES, pathname)) {
+        const [action, handle] = GATED_POST_ROUTES[pathname]
         const body = await readJsonBody(request)
-        const decision = await gate('settings.export', body)
+        const decision = await gate(action, body)
         if (!decision.allow) return sendJson(response, decision.status, decision.payload)
-        return sendJson(response, 200, await exportSettings({ settings, store, state }))
-      }
-      if (request.method === 'POST' && pathname === '/qweather/settings/import') {
-        const body = await readJsonBody(request)
-        const decision = await gate('settings.import', body)
-        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
-        return sendJson(response, 200, await importSettings(body, { state, settings, store }))
-      }
-      if (request.method === 'POST' && pathname === '/qweather/cache/clear') {
-        const body = await readJsonBody(request)
-        const decision = await gate('cache.clear', body)
-        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
-        const cleared = state.cache.size
-        state.cache.clear()
-        return sendJson(response, 200, { ok: true, cleared })
-      }
-      if (request.method === 'POST' && pathname === '/qweather/store/open') {
-        const body = await readJsonBody(request)
-        const decision = await gate('store.open', body)
-        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
-        return sendJson(response, 200, await openStoreDirectory(store))
-      }
-      if (request.method === 'POST' && pathname === '/qweather/settings/reset') {
-        const body = await readJsonBody(request)
-        const decision = await gate('settings.reset', body)
-        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
-        return sendJson(response, 200, await resetSettings({ state, settings, store }))
-      }
-      if (request.method === 'POST' && pathname === '/qweather/store/reset-credentials') {
-        const body = await readJsonBody(request)
-        const decision = await gate('store.resetCredentials', body)
-        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
-        return sendJson(response, 200, await resetLocalCredentials({ state, settings, store }))
-      }
-      // 一键生成密钥对：写文件 + 配置记录指纹；已有记录时先返回 needsConfirm
-      if (request.method === 'POST' && pathname === '/qweather/keys/generate') {
-        const body = await readJsonBody(request)
-        const decision = await gate('keys.generate', body)
-        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
-        return sendJson(response, 200, await generateKeyPair(body.overwrite === true, { state, settings, store }))
-      }
-      // 导入密钥对：只收密钥文本，落成目录约定的标准文件；私钥不落配置、不回显
-      if (request.method === 'POST' && pathname === '/qweather/keys/import') {
-        const body = await readJsonBody(request)
-        const decision = await gate('keys.import', body)
-        if (!decision.allow) return sendJson(response, decision.status, decision.payload)
-        return sendJson(response, 200, await importKeyPair(body, { state, settings, store }))
+        return sendJson(response, 200, await handle(body, { state, settings, store }))
       }
       return sendJson(response, 404, { ok: false, error: msg('unknownRoute') })
     } catch (error) {

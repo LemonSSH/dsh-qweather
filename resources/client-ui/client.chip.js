@@ -51,14 +51,23 @@ window.__ModuleLoader__.load({
           const intervalMs = minutes * 60_000
           // 被动刷新（挂载 / 定时 / 切回标签页）遵守刷新间隔，避免短时间内重复请求摘要
           const refreshIfStale = () => {
-            const stamp = Date.parse(store.data?.updatedAt ?? '')
+            const stamp = Math.max(Date.parse(store.data?.updatedAt ?? ''), runtime.lastSummaryFetchAt?.() ?? 0)
             if (store.data?.ok === true && Number.isFinite(stamp) && Date.now() - stamp < intervalMs) {
               return Promise.resolve(store.data)
             }
             return refresh()
           }
           refreshIfStale().then(() => {
-            if (store.data?.autoLocate !== false && store.detected.status === 'idle') detectLocation()
+            if (store.data?.autoLocate === false || store.detected.status !== 'idle') return
+            // 自动定位冷却 30 分钟：页面重载 / 胶囊重复挂载不再重复问 GeoIP 与 GPS
+            // 设置窗与天气窗里的人工「重新定位」仍直接调 detectLocation，不受冷却影响
+            const key = 'qweather:auto-detect-at'
+            let last = 0
+            try { last = Number(window.localStorage.getItem(key)) || 0 } catch {}
+            if (Date.now() - last < 30 * 60_000) return
+            Promise.resolve(detectLocation()).finally(() => {
+              try { window.localStorage.setItem(key, String(Date.now())) } catch {}
+            })
           })
           const timer = window.setInterval(refreshIfStale, intervalMs)
           const onVisible = () => {

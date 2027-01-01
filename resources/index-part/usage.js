@@ -1,6 +1,6 @@
 // dsh-qweather Host 模块：月度用量、提醒与暂停门槛（全部来源于和风控制台 API）
 // 因此本模块不统计本插件发出的请求，而是把每次拉取到的官方小时级统计按 UTC 小时键
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join as joinPath } from 'node:path'
 import { BASIC_QUOTA, CONSOLE_STATS_PATH, USER_AGENT } from './constants.js'
 import { QWeatherError } from './errors.js'
@@ -80,18 +80,33 @@ function normalizeUsage(raw, month) {
 }
 
 // 读取本月用量样本；跨月时自动重置样本、继续使用授权与提醒标记
+// 按文件 mtime+size 缓存解析结果，避免每个报告段落重复同步读盘与 JSON.parse
+let usageFileCache = { file: '', stamp: '', raw: null }
+
+function readUsageFile(file) {
+  if (!file || !existsSync(file)) return null
+  let stamp = ''
+  try {
+    const info = statSync(file)
+    stamp = `${info.mtimeMs}|${info.size}`
+  } catch {
+    return null
+  }
+  if (usageFileCache.file === file && usageFileCache.stamp === stamp) return usageFileCache.raw
+  let raw = null
+  try {
+    raw = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    // 样本文件损坏时从空样本重新开始，不影响主配置与天气查询
+  }
+  usageFileCache = { file, stamp, raw }
+  return raw
+}
+
 export function readUsage(state) {
   const month = monthKeyOf()
   const file = usageFilePath(state)
-  let raw = null
-  if (file && existsSync(file)) {
-    try {
-      raw = JSON.parse(readFileSync(file, 'utf8'))
-    } catch {
-      // 样本文件损坏时从空样本重新开始，不影响主配置与天气查询
-      raw = null
-    }
-  }
+  const raw = readUsageFile(file)
   const data = normalizeUsage(raw, month)
   if (raw?.month !== month) {
     data.hours = {}
@@ -112,6 +127,7 @@ function writeUsage(state, data) {
     const tmp = `${file}.${process.pid}.tmp`
     writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, 'utf8')
     renameSync(tmp, file)
+    usageFileCache = { file, stamp: '', raw: null }
   } catch {
     // 写盘失败不阻断天气接口；本次进程内的样本仍生效
   }
@@ -286,9 +302,24 @@ export async function fetchStats24h(state, settings) {
 }
 
 // 后台节流同步：界面点「刷新用量」传 force=true，始终实时拉取
+// 并发请求共享同一次同步；只在成功时推进节流时间戳，失败不静默压制 30 分钟
 export function maybeSyncUsage(state, settings, { force = false } = {}) {
   const now = Date.now()
-  if (!force && now - Number(state.usageSyncAt || 0) < SYNC_INTERVAL_MS) return Promise.resolve(null)
-  state.usageSyncAt = now
-  return fetchStats24h(state, settings)
+  if (!force && now - Number(state.usageSyncAt || 0) < SYNC_INTERVAL_MS) {
+    return Promise.resolve(state.lastStats || null)
+  }
+  if (state.usageSyncPromise) return state.usageSyncPromise
+  const promise = fetchStats24h(state, settings)
+    .then((result) => {
+      if (result?.ok) {
+        state.usageSyncAt = Date.now()
+        state.lastStats = result
+      }
+      return result
+    })
+    .finally(() => {
+      if (state.usageSyncPromise === promise) state.usageSyncPromise = null
+    })
+  state.usageSyncPromise = promise
+  return promise
 }

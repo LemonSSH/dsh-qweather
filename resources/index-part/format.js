@@ -11,7 +11,9 @@ export function round(value, digits = 0) {
 export function percent(value) {
   const parsed = Number(value)
   if (!Number.isFinite(parsed)) return '-'
-  return `${Math.round(parsed <= 1 ? parsed * 100 : parsed)}%`
+  // 湿度 / 云量 / 降水概率统一为 0~100 的百分数：/weather/v1/* 的 [0,1] 小数在 fetch.js 入口已归一，
+  // /v7/* 历史天气与生活指数原生就是 0~100 整数
+  return `${Math.round(parsed)}%`
 }
 
 // 小数值保留有效位数：0.02 不该被显示成 0
@@ -45,9 +47,11 @@ export function windName(compass) {
 }
 
 // 由中文风向名反查箭头，供历史天气这类直接返回文字风向的接口复用
+const ARROW_FROM_NAME = new Map(
+  Object.keys(COMPASS_ZH).map((code) => [COMPASS_ZH[code], COMPASS_ARROW[code] ?? '']),
+)
 export function windArrowFromName(name) {
-  const key = Object.keys(COMPASS_ZH).find((code) => COMPASS_ZH[code] === String(name ?? ''))
-  return key ? COMPASS_ARROW[key] ?? '' : ''
+  return ARROW_FROM_NAME.get(String(name ?? '')) ?? ''
 }
 
 // 天气现象 code 的分段区间（互不重叠，顺序即优先级）
@@ -81,10 +85,6 @@ const MONTH_DAY_OPTIONS = { month: '2-digit', day: '2-digit' }
 const FULL_DATE_OPTIONS = { year: 'numeric', month: '2-digit', day: '2-digit' }
 
 const pad2 = (value) => String(value).padStart(2, '0')
-
-function localYmd(date) {
-  return `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}`
-}
 
 function localClock(date) {
   return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`
@@ -142,10 +142,7 @@ export function utcOffsetParam(utcOffset, tz) {
   if (direct) return `${direct[1]}${direct[2]}${direct[3]}`
   if (tz) {
     try {
-      const name = new Intl.DateTimeFormat('en-US', {
-        timeZone: tz,
-        timeZoneName: 'longOffset',
-      })
+      const name = offsetFormatter(tz)
         .formatToParts(new Date())
         .find((part) => part.type === 'timeZoneName')?.value
       const match = /GMT([+-])(\d{2}):(\d{2})/.exec(name ?? '')
@@ -154,6 +151,18 @@ export function utcOffsetParam(utcOffset, tz) {
     }
   }
   return '+0000'
+}
+
+const OFFSET_FORMATTERS = new Map()
+
+function offsetFormatter(tz) {
+  let formatter = OFFSET_FORMATTERS.get(tz)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longOffset' })
+    if (OFFSET_FORMATTERS.size > 64) OFFSET_FORMATTERS.clear()
+    OFFSET_FORMATTERS.set(tz, formatter)
+  }
+  return formatter
 }
 
 export function validDate(value) {
@@ -166,12 +175,14 @@ export function validDate(value) {
 
 // 指定时区下、相对今天偏移若干天的 yyyyMMdd
 export function ymdOffset(tz, offsetDays) {
-  const target = new Date(Date.now() + offsetDays * 86_400_000)
-  try {
-    return dateFormatter('en-CA', FULL_DATE_OPTIONS, tz).format(target).replace(/-/g, '')
-  } catch {
-    return localYmd(target)
-  }
+  // 先取目标时区的「今天」，再在 UTC 日历上做天数偏移：不受夏令时 23/25 小时影响
+  const today = ymd(tz)
+  const target = new Date(Date.UTC(
+    Number(today.slice(0, 4)),
+    Number(today.slice(4, 6)) - 1,
+    Number(today.slice(6, 8)) + offsetDays,
+  ))
+  return `${target.getUTCFullYear()}${pad2(target.getUTCMonth() + 1)}${pad2(target.getUTCDate())}`
 }
 
 export function shortDate(value) {

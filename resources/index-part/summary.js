@@ -14,11 +14,16 @@ import {
 } from './fetch.js'
 import { round, visibility, hourMinute, monthDay, nowHourMinute, windName, moonPhaseName } from './format.js'
 import { msg } from './texts.js'
+import { QWeatherError } from './errors.js'
+
+// 配额暂停、密钥错误等全局故障不能被可选接口吞掉，否则界面只显示「无数据」
+const FATAL_CODES = new Set(['QUOTA_PAUSED', 'BAD_KEY', 'API_DISABLED'])
 
 async function optional(loader) {
   try {
     return await loader()
-  } catch {
+  } catch (error) {
+    if (error instanceof QWeatherError && FATAL_CODES.has(error.code)) throw error
     return null
   }
 }

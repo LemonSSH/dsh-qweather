@@ -1,7 +1,7 @@
 // dsh-qweather Host 模块：历史版本设置的识别与转换（仅启动链使用）
 // 写回后作废旧凭据文件与目录标识文件，并通知上层清空签名缓存
 import { createPrivateKey, createPublicKey, createDecipheriv } from 'node:crypto'
-import { copyFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join as joinPath } from 'node:path'
 import { SEAL_ALGO, decodeLocal, digestHex } from './primitives.js'
 import { KEYPAIR_PRIVATE_FILE, KEYPAIR_PUBLIC_FILE, STORE_DIRNAME, STORE_FILENAME, ensureStoreDir, parseStore, readStore, writeStore } from './store.js'
@@ -163,6 +163,8 @@ function relocatePem(candidates, dir, name) {
     try {
       if (typeof candidate === 'string' && candidate && existsSync(candidate)) {
         copyFileSync(candidate, target)
+        // 复制会继承源文件权限：私钥强制收紧到 0o600，公钥按常规 0o644
+        chmodSync(target, name === KEYPAIR_PRIVATE_FILE ? 0o600 : 0o644)
         return
       }
     } catch {}

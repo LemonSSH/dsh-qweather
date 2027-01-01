@@ -1,17 +1,17 @@
 // dsh-qweather Host 模块：qweather 工具定义
-import { OUTPUT_SCHEMA, enabledActions } from './constants.js'
+import { DEFAULTS, HISTORY_DAY_CHOICES, OUTPUT_SCHEMA, enabledActions } from './constants.js'
 import { missingSettings } from './settings.js'
 import { buildBotSummary } from './bot.js'
 import { runReport } from './reports.js'
 import { usageNotice } from './usage.js'
 
-const TOOL_DESCRIPTION = [
+const toolDescription = (historyDays) => [
   '和风天气 (QWeather) 查询。',
   'action：summary 结构化天气汇总（JSON，含实况 / 今日 / 逐小时 / 多日 / 空气质量 / 预警，适合 bot 直接读取后总结）；',
   'current 实时天气（附生效预警摘要）；hourly 逐小时天气；daily 每日天气（天文扩展开启时含日出日落与月相）；alerts 预警详情；',
   'air 空气质量（scope=now 实时 / hourly 未来 24 小时 / daily 未来 3 天）；indices 生活指数；minutely 未来两小时分钟级降水；',
   'astro 日出日落与月相；solar 太阳高度角与方位角；lookup 地理检索（kind=city 城市 / top 热门城市 / poi 景点与潮汐站 / nearby 周边搜）；',
-  'history 时光机（最近 10 天、不含今天的历史天气）；',
+  `history 时光机（最近 ${historyDays} 天、不含今天的历史天气）；`,
   'cyclone 热带气旋（台风，mode=list 列表 / track 实况与路径 / forecast 预报路径）；',
   'tide 潮汐（潮汐观测站 LocationID，如 P66981）；radiation 太阳辐射预报（逐 15~60 分钟辐照度）。',
   '可用 action 随「设置 → 功能」中开启的 API 动态变化，未开启的付费 API 不会提供对应 action。',
@@ -19,9 +19,12 @@ const TOOL_DESCRIPTION = [
 ].join('\n')
 
 export function toolDefinition(state, settings) {
+  const historyDays = HISTORY_DAY_CHOICES.includes(Number(settings.historyDays))
+    ? Number(settings.historyDays)
+    : DEFAULTS.historyDays
   return {
     name: 'qweather',
-    description: TOOL_DESCRIPTION,
+    description: toolDescription(historyDays),
     parameters: {
       type: 'object',
       properties: {
@@ -69,7 +72,7 @@ export function toolDefinition(state, settings) {
         date: {
           type: 'string',
           description:
-            'astro / solar 专用：日期 yyyyMMdd，最长未来 60 天，默认当天。history 专用：历史日期 yyyyMMdd，只能是最近 10 天且不含今天，默认昨天。tide 专用：今天起未来 10 天，默认今天。',
+            `astro / solar 专用：日期 yyyyMMdd，最长未来 60 天，默认当天。history 专用：历史日期 yyyyMMdd，只能是最近 ${historyDays} 天且不含今天，默认昨天。tide 专用：今天起未来 10 天，默认今天。`,
         },
         mode: {
           type: 'string',

@@ -115,7 +115,20 @@ async function checkDeveloper() {
 }
 
 export function actionDigest(action, body) {
-  return digestHex(`${action}|${JSON.stringify(body ?? null)}`)
+  // 键序稳定化：同一动作的等价 JSON 不应因为属性顺序不同生成两个挑战
+  const stable = (value) => {
+    if (Array.isArray(value)) return value.map(stable)
+    if (value && typeof value === 'object') {
+      const out = {}
+      for (const key of Object.keys(value).sort()) {
+        const item = stable(value[key])
+        if (item !== undefined) out[key] = item
+      }
+      return out
+    }
+    return value
+  }
+  return digestHex(`${action}|${JSON.stringify(stable(body ?? null))}`)
 }
 
 // 创建（或复用同动作的）待确认挑战；返回挑战编号
@@ -123,7 +136,11 @@ export function createChallenge(state, action, digest, devId) {
   const entry = gateState(state)
   pruneExpired(entry.challenges, Date.now())
   for (const [id, item] of entry.challenges) {
-    if (item.digest === digest && item.devId === devId) return id
+    if (item.digest === digest && item.devId === devId) {
+      // 复用挑战时顺延有效期，避免反复轮询把待确认窗口耗光
+      item.expiresAt = Date.now() + CHALLENGE_TTL_MS
+      return id
+    }
   }
   const id = randomBytes(9).toString('hex')
   putBounded(entry.challenges, id, { action, digest, devId, expiresAt: Date.now() + CHALLENGE_TTL_MS }, MAX_CHALLENGES)

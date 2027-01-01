@@ -43,9 +43,13 @@ window.__ModuleLoader__.load({
             ? `&lat=${encodeURIComponent(place.lat)}&lon=${encodeURIComponent(place.lon)}`
             : ''
         const query = `${date ? `date=${encodeURIComponent(date)}` : ''}${date && coord ? coord : coord ? coord.slice(1) : ''}`
+        const lastQueryRef = React.useRef('')
 
         React.useEffect(() => {
           if (!enabled) return undefined
+          // 同一查询（重开窗口、重复点选）不重复请求，结果保留在 state 中
+          if (lastQueryRef.current === query) return undefined
+          lastQueryRef.current = query
           let cancelled = false
           setBusy(true)
           callJson(`/qweather/history${query ? `?${query}` : ''}`)
