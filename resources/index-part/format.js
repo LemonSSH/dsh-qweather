@@ -126,7 +126,12 @@ export function monthDay(iso, tz) {
 }
 
 export function ymd(tz) {
-  return ymdOffset(tz, 0)
+  const target = new Date()
+  try {
+    return dateFormatter('en-CA', FULL_DATE_OPTIONS, tz).format(target).replace(/-/g, '')
+  } catch {
+    return `${target.getFullYear()}${pad2(target.getMonth() + 1)}${pad2(target.getDate())}`
+  }
 }
 
 export function nowHourMinute(tz) {
