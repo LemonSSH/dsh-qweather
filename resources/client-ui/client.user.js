@@ -87,12 +87,16 @@ window.__ModuleLoader__.load({
               headers: { 'content-type': 'application/json', ...writeHeaders() },
               body: JSON.stringify({ continueUsage }),
             })
-            setUsage((current) => ({ ...current, ...(payload ?? {}) }))
-            setError('')
+            if (!mounted.current) return
+            if (payload?.ok === false) setError(String(payload.error ?? ''))
+            else {
+              setUsage((current) => ({ ...current, ...(payload ?? {}) }))
+              setError('')
+            }
           } catch (err) {
-            setError(String(err?.message ?? err))
+            if (mounted.current) setError(String(err?.message ?? err))
           } finally {
-            setBusy(false)
+            if (mounted.current) setBusy(false)
           }
         }
 
