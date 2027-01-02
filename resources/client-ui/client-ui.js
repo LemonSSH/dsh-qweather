@@ -1,7 +1,7 @@
 // 仅 touch mtime 或入口不变时浏览器会继续用缓存的旧分片（样式与设置页改动因此不可见）
 
 // 分块缓存的版本戳：与主版本（package.json / client.meta.js）保持同步，测试会校验一致
-const CHUNKS_REV = '0.1.15.261228'
+const CHUNKS_REV = '0.1.16.270102'
 
 // 语言包最多等多久；超时就用兜底文案先把界面挂上，之后不再阻塞
 const UI_TEXT_TIMEOUT_MS = 2500
