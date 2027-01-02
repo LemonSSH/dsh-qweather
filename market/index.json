@@ -23,7 +23,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/LemonSSH/dsh-qweather",
-            "commit": "38daa9b7e859747553a222c5fe50d02a250dc623cff0ad08787c9e3dea637a5d"
+            "commit": "5a48fabe348dec76dc352319fe212409bbd3d4e35661fa89fd04b53e60a4bd3f"
           },
           "engines": {
             "dsh": ">=0.3.0-rc.1"
