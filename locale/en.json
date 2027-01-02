@@ -52,7 +52,6 @@
     "historyHint": "Historical weather for the last {days} days (excluding today), times in the location's time zone",
     "historyDaily": "Daily summary",
     "historyHourly": "Hourly",
-    "historySources": "Sources",
     "historyEmpty": "No historical weather data for this date",
     "noon": "Noon",
     "pop": "Chance",

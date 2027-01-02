@@ -6,10 +6,11 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
-    return function createHistory(runtime, format, browser) {
+    return function createHistory(runtime, format, browser, meta) {
       const { T, callJson, useStore, setHistoryOpen, setWeatherOpen } = runtime
       const { FloatingWindow, useWindowChrome } = browser
       const { degree, toDisplayTemp, degRange, percentOf } = format
+      const { QWEATHER_HOME_URL } = meta
 
       const num = (value, digits = 1) => {
         if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return '–'
@@ -96,7 +97,6 @@ window.__ModuleLoader__.load({
 
         const dates = Array.isArray(history?.dates) ? history.dates : []
         const hourly = Array.isArray(history?.hourly) ? history.hourly : []
-        const sources = Array.isArray(history?.sources) ? history.sources : []
         const active = history?.date || date || dates[0] || ''
 
         return h(
@@ -220,13 +220,26 @@ window.__ModuleLoader__.load({
                                 ),
                               )
                             : null,
-                          sources.length
-                            ? h(
-                                'div',
-                                { className: 'qw-note' },
-                                `${T.historySources}：${sources.join('、')}`,
-                              )
-                            : null,
+                          h(
+                            'div',
+                            { className: 'qw-actions' },
+                            h(
+                              'span',
+                              { className: 'qw-src' },
+                              h(
+                                'a',
+                                {
+                                  className: 'qw-link',
+                                  href: QWEATHER_HOME_URL,
+                                  target: '_blank',
+                                  rel: 'noreferrer noopener',
+                                  title: QWEATHER_HOME_URL,
+                                },
+                                T.poweredBy ?? '天气服务由和风天气驱动',
+                              ),
+                              ` · ${T.attrNote}`,
+                            ),
+                          ),
                         )
                       : loadError
                         ? h('div', { className: 'qw-error', style: { marginTop: '8px' } }, loadError)

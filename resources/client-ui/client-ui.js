@@ -92,7 +92,7 @@ window.__ModuleLoader__.load({
                 if (!alive) return
                 const browser = browserMod(base, runtime)
                 const WeatherChip = chipMod(runtime, format, icons, styles.CSS, browser)
-                const HistoryWindow = historyMod(runtime, format, browser)
+                const HistoryWindow = historyMod(runtime, format, browser, meta)
                 const WeatherWindow = weatherMod(runtime, format, icons, browser, meta, transfer)
                 const usage = userMod(runtime, format)
                 const SettingsWindow = settingsMod(runtime, format, icons, browser, meta, transfer, usage)

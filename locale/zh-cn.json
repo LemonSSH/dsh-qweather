@@ -52,7 +52,6 @@
     "historyHint": "最近 {days} 天（不含今天）的历史天气，日期按定位城市时区显示",
     "historyDaily": "日汇总",
     "historyHourly": "逐小时",
-    "historySources": "数据来源",
     "historyEmpty": "该日期暂无历史天气数据",
     "noon": "正午",
     "pop": "降水概率",
