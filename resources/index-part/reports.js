@@ -26,12 +26,22 @@ import {
   ymdOffset,
   shortDate,
 } from './format.js'
-import { asText, asPositiveInt } from './settings.js'
+import { asText } from './settings.js'
 import { isApiGroupEnabled } from './constants.js'
 import { msg } from './texts.js'
 
 // 参数夹取：非法 / 缺失用 fallback，结果限制在 [min, max]
-const clampInt = (value, fallback, max, min = 1) => Math.min(Math.max(asPositiveInt(value, fallback), min), max)
+const clampInt = (value, fallback, max, min = 1) => {
+  const parsed = value === undefined || value === null || String(value).trim() === '' ? Number.NaN : Number(value)
+  const base = Number.isFinite(parsed) && (parsed > 0 || (parsed === 0 && min === 0)) ? Math.floor(parsed) : fallback
+  return Math.min(Math.max(base, min), max)
+}
+
+// 归因要求：空气质量接口返回的 metadata.attributions 必须原样展示
+const appendAttributions = (lines, body) => {
+  if (!Array.isArray(body?.metadata?.attributions)) return
+  for (const note of body.metadata.attributions) lines.push(`📌 ${note}`)
+}
 
 // 来源归因：v7 接口在 refer.sources，太阳辐射在 metadata.attributions
 const sourceLine = (body) => {
@@ -187,6 +197,7 @@ async function reportAirHourly(state, settings, place) {
   const lines = [`${placeTitle(place)} 空气质量小时预报 · ${list.length} 小时`]
   if (!list.length) {
     lines.push('暂无空气质量小时预报（该地区可能不在覆盖范围内）')
+    appendAttributions(lines, body)
     return lines.join('\n')
   }
   for (const hour of list) {
@@ -195,6 +206,7 @@ async function reportAirHourly(state, settings, place) {
     const value = index ? `${index.aqiDisplay ?? round(index.aqi)} ${index.category ?? ''}`.trim() : '无数据'
     lines.push(`${hourMinute(hour.forecastTime, place.tz)} ${value}${primary}`)
   }
+  appendAttributions(lines, body)
   return lines.join('\n')
 }
 
@@ -213,11 +225,13 @@ async function reportAirDaily(state, settings, place, input) {
   const lines = [`${placeTitle(place)} 空气质量每日预报 · ${list.length} 天`]
   if (!list.length) {
     lines.push('暂无空气质量每日预报（该地区可能不在覆盖范围内）')
+    appendAttributions(lines, body)
     return lines.join('\n')
   }
   for (const day of list) {
     lines.push(`${monthDay(day.forecastStartTime, place.tz)} ${airIndexLine(pickAirIndex(day.indexes))}`)
   }
+  appendAttributions(lines, body)
   return lines.join('\n')
 }
 
@@ -239,7 +253,7 @@ async function reportIndices(state, settings, place, input) {
   const body = await cachedApi(
     state,
     settings,
-    `indices:${coordinates}:${days}:${types}`,
+    `indices:${formatCoordinates(place)}:${days}:${types}`,
     'indices',
     `/v7/indices/${days}`,
     { type: types, location: coordinates, lang: settings.apiLang },
@@ -260,7 +274,7 @@ async function reportIndices(state, settings, place, input) {
 
 async function reportMinutely(state, settings, place) {
   const coordinates = queryCoordinates(place)
-  const body = await cachedApi(state, settings, `minutely:${coordinates}`, 'minutely', API.minutely, {
+  const body = await cachedApi(state, settings, `minutely:${formatCoordinates(place)}`, 'minutely', API.minutely, {
     location: coordinates,
     lang: settings.apiLang,
   })
@@ -268,22 +282,27 @@ async function reportMinutely(state, settings, place) {
   const summary = clip(body?.summary, 160)
   if (summary) lines.push(`摘要：${summary}`)
   const list = Array.isArray(body?.minutely) ? body.minutely : []
-  const wet = list.filter((item) => Number(item.precip) > 0)
-  if (!list.length || wet.length === 0) {
+  const runs = []
+  let current = null
+  for (const item of list) {
+    const amount = Number(item.precip) || 0
+    if (!(amount > 0)) {
+      // 无降水点会打断连续过程：中间的停雨不能被合并进同一段
+      current = null
+      continue
+    }
+    const label = PRECIPITATION_LABEL[String(item.type ?? 'rain')] ?? '降水'
+    if (current && current.label === label) {
+      current.end = item.fxTime
+      current.peak = Math.max(current.peak, amount)
+    } else {
+      current = { label, start: item.fxTime, end: item.fxTime, peak: amount }
+      runs.push(current)
+    }
+  }
+  if (!list.length || runs.length === 0) {
     lines.push('✅ 未来 2 小时无降水')
     return lines.join('\n')
-  }
-  const runs = []
-  for (const item of wet) {
-    const label = PRECIPITATION_LABEL[String(item.type ?? 'rain')] ?? '降水'
-    const amount = Number(item.precip) || 0
-    const last = runs[runs.length - 1]
-    if (last && last.label === label) {
-      last.end = item.fxTime
-      last.peak = Math.max(last.peak, amount)
-    } else {
-      runs.push({ label, start: item.fxTime, end: item.fxTime, peak: amount })
-    }
   }
   for (const run of runs.slice(0, 12)) {
     lines.push(`${hourMinute(run.start, place.tz)}–${hourMinute(run.end, place.tz)} ${run.label} 峰值 ${round(run.peak, 2)} mm`)
@@ -322,7 +341,7 @@ async function reportSolar(state, settings, place, input) {
   const coordinates = queryCoordinates(place)
   const date = validDate(input.date) || ymd(place.tz)
   const requested = String(input.time ?? '').trim()
-  const time = /^\d{4}$/.test(requested) ? requested : nowHourMinute(place.tz).replace(':', '')
+  const time = /^(?:[01]\d|2[0-3])[0-5]\d$/.test(requested) ? requested : nowHourMinute(place.tz).replace(':', '')
   const alt = clampInt(input.altitude, 0, 10_000, 0)
   const body = await cachedApi(
     state,
@@ -334,7 +353,7 @@ async function reportSolar(state, settings, place, input) {
       location: coordinates,
       date,
       time,
-      tz: utcOffsetParam(place.utcOffset, place.tz),
+      tz: utcOffsetParam(place.utcOffset, place.tz, date),
       alt,
     },
   )
@@ -439,7 +458,7 @@ async function reportPoiNearby(state, settings, place, input) {
   }
   // 距离每个 POI 只算一次，排序与展示都复用这份结果
   const ranked = list.map((item) => ({ item, distance: distanceKm(place, item) }))
-  ranked.sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))
+  ranked.sort((a, b) => (a.distance ?? Number.POSITIVE_INFINITY) - (b.distance ?? Number.POSITIVE_INFINITY))
   for (const { item, distance } of ranked) lines.push(poiLine(item, distance))
   return { location: place.name, text: lines.join('\n') }
 }

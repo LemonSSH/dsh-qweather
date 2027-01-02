@@ -360,7 +360,8 @@ export async function resolveLocation(state, settings, input) {
     throw error
   }
   if (!Array.isArray(found) || found.length === 0) throw notFound(raw)
-  const place = found[0]
+  // 拷贝一份再挂提示，避免污染 lookupCity 的缓存对象
+  const place = { ...found[0] }
   // 名字对不上时明确提示，避免把别处的天气当成本地天气回答
   if (looksLikeDifferentPlace(raw, place.name)) {
     const parent = [...new Set([place.adm1, place.adm2].filter((part) => part && part !== place.name))].join('/')

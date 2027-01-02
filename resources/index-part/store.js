@@ -1,5 +1,5 @@
 // 密钥对文件也放在同一目录（固定标准名，正文不记录任何路径）
-// 任何设置（含凭据）保存到 cordis.patch.yml
+// 设置保存到 profile 下 .dsh-qweather/dsh-qweather-userprofile.yml，不写入 profile 的 cordis.patch.yml
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { basename, dirname, join as joinPath } from 'node:path'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -324,12 +324,16 @@ export function readStore(path) {
     }
   }
   const fields = parsed && typeof parsed === 'object' ? parsed : {}
-  const version = Number(fields.v)
+  const rawVersion = typeof fields.v === 'string' ? fields.v.trim() : fields.v
+  const version = Number(rawVersion)
   const hasBody = typeof fields.payload === 'string'
   if (!hasBody) {
     // 无正文块：旧版导出或不可识别输入，运行期一律判非法配置（历史版本迁移只在启动链）
     const looksLegacy = LEGACY_VERSIONS.includes(version) || typeof fields.exportedBy === 'string' || typeof fields.sha256 === 'string'
     return { exists: true, data: null, encrypted: false, error: msg(looksLegacy ? 'storeLegacyFile' : 'formatInvalid'), needsKeyReset: false }
+  }
+  if (rawVersion === '' || rawVersion === null || rawVersion === undefined || !Number.isInteger(version)) {
+    return { exists: true, data: null, encrypted: true, error: msg('formatInvalid'), needsKeyReset: false }
   }
   if (version > STORE_VERSION) {
     return {
@@ -449,9 +453,6 @@ export function writeStore(path, raw) {
 // 凭据重置（用户在界面确认后调用）：清除本机凭据并恢复出厂配置
 export function resetCredentials(path) {
   const alias = credentialAlias(path)
-  try {
-    removeSecret(alias)
-  } catch {
-  }
+  removeSecret(alias)
   writeStore(path, { ...RESET_VALUES })
 }

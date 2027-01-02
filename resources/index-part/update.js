@@ -76,7 +76,9 @@ function marketEntry(document) {
     ? document.plugins.filter((item) => item && typeof item === 'object' && !Array.isArray(item))
     : []
   if (!plugins.length) return null
-  const byName = plugins.find((item) => String(item.name ?? '').trim().toLowerCase() === MARKET_PLUGIN_NAME)
+  const byName = plugins.find(
+    (item) => String(item.name ?? '').trim().toLowerCase() === MARKET_PLUGIN_NAME.toLowerCase(),
+  )
   if (byName) return byName
   const byRepo = plugins.find((item) => String(item?.repository?.url ?? '')
     .trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\.git$/i, '').replace(/\/+$/, '')
@@ -87,6 +89,14 @@ function marketEntry(document) {
 function marketReleaseUrl(entry) {
   const repo = String(entry?.repository?.url ?? '').trim().replace(/\.git$/i, '').replace(/\/+$/, '')
   return /^https:\/\/github\.com\/[^/]+\/[^/]+\/?$/i.test(repo) ? `${repo}/releases` : ''
+}
+
+function firstSecureUrl(...candidates) {
+  for (const candidate of candidates) {
+    const normalized = normalizeSecureUrl(candidate)
+    if (normalized) return normalized
+  }
+  return ''
 }
 
 // 优先读 market/index.json 的 plugins[].versions[].version，兼容旧版 version.json
@@ -102,7 +112,7 @@ export function parseVersionDocument(document) {
     return {
       latestVersion,
       // 远端 JSON 不可信：外链只允许 https 公网地址，避免 javascript: 等危险协议进入界面
-      url: normalizeSecureUrl(document.releaseUrl ?? marketReleaseUrl(entry) ?? entry.homepage),
+      url: firstSecureUrl(document.releaseUrl, marketReleaseUrl(entry), entry.homepage),
       notes: String(document.notes ?? document.body ?? '').slice(0, 2000),
     }
   }
@@ -112,7 +122,7 @@ export function parseVersionDocument(document) {
   return {
     latestVersion,
     // 远端 JSON 不可信：外链只允许 https 公网地址，避免 javascript: 等危险协议进入界面
-    url: normalizeSecureUrl(document.releaseUrl ?? document.url ?? document.html_url),
+    url: firstSecureUrl(document.releaseUrl, document.url, document.html_url),
     notes: String(document.notes ?? document.body ?? '').slice(0, 2000),
   }
 }

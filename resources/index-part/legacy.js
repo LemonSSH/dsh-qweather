@@ -246,11 +246,11 @@ function convertTrusted(data, sourcePath, targetPath) {
     else publicPem = createPublicKey(publicPem).export({ type: 'spki', format: 'pem' }).toString('utf8')
     placePem(dir, KEYPAIR_PRIVATE_FILE, privateText.endsWith('\n') ? privateText : `${privateText}\n`)
     placePem(dir, KEYPAIR_PUBLIC_FILE, publicPem.endsWith('\n') ? publicPem : `${publicPem}\n`)
-    raw.publicKeyFingerprint = fingerprintOfPublicKey(publicPem)
+    raw.publicKeyFingerprint = resolveFingerprint(dir, { publicKeyFingerprint: fingerprintOfPublicKey(publicPem) })
   } else if (publicText) {
     const publicPem = createPublicKey(publicText).export({ type: 'spki', format: 'pem' }).toString('utf8')
     placePem(dir, KEYPAIR_PUBLIC_FILE, publicPem.endsWith('\n') ? publicPem : `${publicPem}\n`)
-    raw.publicKeyFingerprint = fingerprintOfPublicKey(publicPem)
+    raw.publicKeyFingerprint = resolveFingerprint(dir, { publicKeyFingerprint: fingerprintOfPublicKey(publicPem) })
   } else {
     // 旧版只记录位置的形态：按线索把文件搬进新目录，再以最终文件实算指纹
     relocatePem([data.privateKeyPath, joinPath(srcDir, 'ed25519-private.pem'), joinPath(srcDir, KEYPAIR_PRIVATE_FILE)], dir, KEYPAIR_PRIVATE_FILE)

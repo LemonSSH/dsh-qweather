@@ -58,7 +58,8 @@ window.__ModuleLoader__.load({
             return refresh()
           }
           refreshIfStale().then(() => {
-            if (store.data?.autoLocate === false || store.detected.status !== 'idle') return
+            const status = store.detected.status
+            if (store.data?.autoLocate === false || (status !== 'idle' && status !== 'failed')) return
             // 自动定位冷却 30 分钟：页面重载 / 胶囊重复挂载不再重复问 GeoIP 与 GPS
             // 设置窗与天气窗里的人工「重新定位」仍直接调 detectLocation，不受冷却影响
             const key = 'qweather:auto-detect-at'

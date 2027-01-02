@@ -308,7 +308,12 @@ export function maybeSyncUsage(state, settings, { force = false } = {}) {
   if (!force && now - Number(state.usageSyncAt || 0) < SYNC_INTERVAL_MS) {
     return Promise.resolve(state.lastStats || null)
   }
-  if (state.usageSyncPromise) return state.usageSyncPromise
+  if (state.usageSyncPromise) {
+    // 后台同步在途时，界面显式刷新要等它结束后再强制拉取一次；所有强制刷新共享同一次强制请求
+    if (!force || state.usageSyncForce) return state.usageSyncPromise
+    return state.usageSyncPromise.then(() => maybeSyncUsage(state, settings, { force: true }))
+  }
+  state.usageSyncForce = force
   const promise = fetchStats24h(state, settings)
     .then((result) => {
       if (result?.ok) {
@@ -318,7 +323,10 @@ export function maybeSyncUsage(state, settings, { force = false } = {}) {
       return result
     })
     .finally(() => {
-      if (state.usageSyncPromise === promise) state.usageSyncPromise = null
+      if (state.usageSyncPromise === promise) {
+        state.usageSyncPromise = null
+        state.usageSyncForce = false
+      }
     })
   state.usageSyncPromise = promise
   return promise

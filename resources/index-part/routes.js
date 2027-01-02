@@ -53,7 +53,7 @@ const ORIGIN = 'http://127.0.0.1'
 const DESKTOP_PUBLIC_FILE = 'dsh-qweather-public.txt'
 
 // 由部署/运行时控制、不接受 Web UI 编辑的字段
-const NON_EDITABLE_FIELDS = new Set(['range', 'tokenTtlSeconds', 'timeoutMs', 'updateUrl'])
+const NON_EDITABLE_FIELDS = new Set(['range', 'publicKeyFingerprint', 'tokenTtlSeconds', 'timeoutMs', 'updateUrl'])
 const EDITABLE_FIELDS = STORE_KEYS.filter((field) => !NON_EDITABLE_FIELDS.has(field))
 // 回传给 Web UI 的字段：代理密码不回传，只给是否已设置的状态
 const SECRET_FIELDS = new Set(['httpProxyPassword', 'socks5ProxyPassword'])
@@ -164,7 +164,6 @@ function readJsonBody(request, limit = 262_144) {
       if (bytes > limit) {
         settled = true
         reject(new QWeatherError(msg('bodyTooLarge'), 'BODY_TOO_LARGE'))
-        request.destroy()
         return
       }
       chunks.push(chunk)
@@ -192,7 +191,7 @@ function readJsonBody(request, limit = 262_144) {
 // URL 查询参数转数字；缺省用 NaN，与非法值一样被上层过滤掉
 function numberParam(url, name) {
   const raw = url.searchParams.get(name)
-  return raw === null ? Number.NaN : Number(raw)
+  return raw === null || raw.trim() === '' ? Number.NaN : Number(raw)
 }
 
 // 定位查询的 IP 族：只接受 ipv6 / ipv4，缺省走优先的 IPv6
@@ -311,12 +310,14 @@ function commitStore(state, settings, store, patch, rewire) {
   } catch (error) {
     return safeErrorText(error)
   }
+  // 语言切换后旧语种的 API 缓存不再复用
+  const languageChanged = Object.prototype.hasOwnProperty.call(patch, 'apiLang')
   Object.assign(settings, readSettings(merged, store.path))
   // 语言可能就在这次保存里改了：Host 提示语字典跟着设置走
   setMessagesLang(settings.apiLang)
   // API 开关 / 语言变了：工具定义与可调用 action 列表要跟着刷新
   state.refreshTool?.()
-  if (rewire) {
+  if (rewire || languageChanged) {
     clearAuth(state)
     state.cache.clear()
   }
@@ -492,18 +493,6 @@ async function generateKeyPair(overwrite, hooks = {}) {
     return { ok: false, error: msg('keyWriteFailed', { reason: safeErrorText(error) }) }
   }
 
-  // 公钥副本上桌面：失败不阻断生成，只在结果里注明
-  let desktopCopy = ''
-  try {
-    const desktop = desktopDirectory()
-    if (desktop) {
-      const target = joinPath(desktop, DESKTOP_PUBLIC_FILE)
-      await writeFile(target, material.publicKey, { encoding: 'utf8' })
-      desktopCopy = DESKTOP_PUBLIC_FILE
-    }
-  } catch {
-  }
-
   let fingerprint = ''
   try {
     fingerprint = fingerprintFromPrivateKey(createPrivateKey(material.privateKey))
@@ -519,6 +508,17 @@ async function generateKeyPair(overwrite, hooks = {}) {
     await restoreKeyFile(pair.private, previous?.private ?? null, 0o600)
     await restoreKeyFile(pair.public, previous?.public ?? null, 0o644)
     return { ok: false, error }
+  }
+  // 公钥副本上桌面：失败不阻断生成，只在结果里注明；必须等配置提交成功后再落桌面副本
+  let desktopCopy = ''
+  try {
+    const desktop = desktopDirectory()
+    if (desktop) {
+      const target = joinPath(desktop, DESKTOP_PUBLIC_FILE)
+      await writeFile(target, material.publicKey, { encoding: 'utf8' })
+      desktopCopy = DESKTOP_PUBLIC_FILE
+    }
+  } catch {
   }
   return {
     ok: true,

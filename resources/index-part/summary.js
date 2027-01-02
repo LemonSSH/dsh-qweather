@@ -33,18 +33,17 @@ export async function buildSummary(state, settings, override = null, options = {
   if (missing.length) return { ok: false, configured: false, missing, error: msg('missingConfig', { fields: missing.join('、') }) }
   const opts = options && typeof options === 'object' ? options : {}
   const requestedLocation = typeof opts.location === 'string' ? opts.location.trim() : ''
-  const clientLat = Number(override?.lat)
-  const clientLon = Number(override?.lon)
+  const pointValue = (value) => (value === null || value === undefined || String(value).trim() === '' ? Number.NaN : Number(value))
+  const clientLat = pointValue(override?.lat)
+  const clientLon = pointValue(override?.lon)
   const hasClientPoint = Number.isFinite(clientLat) && Number.isFinite(clientLon)
   let place
   try {
     if (requestedLocation) {
       // Bot 调用可以指定地点；显式地点优先于插件默认位置
-      place = await resolveLocation(state, settings, requestedLocation)
-      place.placeSource = 'request'
+      place = { ...(await resolveLocation(state, settings, requestedLocation)), placeSource: 'request' }
     } else if (settings.location) {
-      place = await resolveLocation(state, settings, settings.location)
-      place.placeSource = 'configured'
+      place = { ...(await resolveLocation(state, settings, settings.location)), placeSource: 'configured' }
     } else if (hasClientPoint) {
       place = { ...(await placeFromCoordinates(state, settings, clientLat, clientLon)), placeSource: 'gps' }
     } else {
@@ -146,6 +145,7 @@ export async function buildSummary(state, settings, override = null, options = {
     autoLocate: settings.autoLocate,
     hourlyHours: settings.hourlyHours,
     dailyDays: settings.dailyDays,
+    historyDays: settings.historyDays,
     dayNightDetail: settings.dayNightDetail,
     // 随摘要下发各 API 分组开关：客户端据此隐藏对应数据区块与功能项
     apiEnabled: Object.fromEntries(API_GROUPS.map((group) => [group.key, isApiGroupEnabled(settings, group.key)])),

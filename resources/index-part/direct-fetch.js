@@ -73,6 +73,11 @@ export function fetchDirect(url, { headers = {}, timeout = 5000 } = {}) {
             json: async () => JSON.parse(text),
           })
         })
+        response.on('aborted', () => finish(reject, new Error('direct fetch response aborted')))
+        response.on('error', (error) => finish(reject, error))
+        response.on('close', () => {
+          if (!response.complete) finish(reject, new Error('direct fetch response incomplete'))
+        })
       },
     )
     request.on('timeout', () => request.destroy(new Error('direct fetch timeout')))

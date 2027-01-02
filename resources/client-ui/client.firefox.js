@@ -9,21 +9,19 @@ window.__ModuleLoader__.load({
 
     // Firefox 下浮窗的独立挂载点：脱离宿主 overlayLayer 的 stacking / inert / pointer-events
     function FirefoxPortal(props) {
-      const [host] = React.useState(() => {
-        if (typeof document === 'undefined') return null
+      const [host, setHost] = React.useState(null)
+      React.useEffect(() => {
+        if (typeof document === 'undefined') return undefined
         const node = document.createElement('div')
         node.className = 'qw-firefox-root'
         node.setAttribute('data-qw-firefox-root', 'true')
         document.body.appendChild(node)
-        return node
-      })
-      React.useEffect(() => {
-        if (!host) return undefined
+        setHost(node)
         return () => {
-          if (host.parentNode) host.parentNode.removeChild(host)
+          if (node.parentNode) node.parentNode.removeChild(node)
         }
-      }, [host])
-      return host ? ReactDOM.createPortal(props.children, host) : props.children
+      }, [])
+      return host ? ReactDOM.createPortal(props.children, host) : null
     }
 
     return function createFirefox(base, runtime) {

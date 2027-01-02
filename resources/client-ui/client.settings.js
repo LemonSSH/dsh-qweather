@@ -25,7 +25,13 @@ window.__ModuleLoader__.load({
         tempUnit: 'c',
         iconStyle: 'line',
         ipProvider: 'auto',
+        autoLocate: true,
         dayNightDetail: false,
+        hourlyHours: 24,
+        dailyDays: 3,
+        historyDays: 7,
+        cacheMinutes: 10,
+        refreshMinutes: 15,
         chipIcon: true,
         chipPlace: true,
         chipTemp: true,
@@ -176,14 +182,17 @@ window.__ModuleLoader__.load({
           const epoch = fieldsEpoch.current
           try {
             const payload = await callJson('/qweather/settings')
-            if (openRef.current && fieldsEpoch.current === epoch) {
-              setFields({
-                ...(payload.fields ?? {}),
-                httpProxyPassword: '',
-                socks5ProxyPassword: '',
-                httpProxyClearPassword: false,
-                socks5ProxyClearPassword: false,
-              })
+            if (openRef.current) {
+              // 字段只在没有用户编辑时覆盖；详情、令牌和候选项始终刷新，避免被一次编辑连带作废
+              if (fieldsEpoch.current === epoch) {
+                setFields({
+                  ...(payload.fields ?? {}),
+                  httpProxyPassword: '',
+                  socks5ProxyPassword: '',
+                  httpProxyClearPassword: false,
+                  socks5ProxyClearPassword: false,
+                })
+              }
               // 界面通道凭据：之后的写请求带上它，人工点击不再触发额外门槛
               setUiToken(payload.uiToken)
               setDetail(payload)
@@ -197,7 +206,11 @@ window.__ModuleLoader__.load({
               })
             }
           } catch {
-            if (openRef.current && fieldsEpoch.current === epoch) setFields({ ...EMPTY_FIELDS })
+            if (openRef.current && fieldsEpoch.current === epoch) {
+              setFields({ ...EMPTY_FIELDS })
+              setDetail(null)
+              setUiToken('')
+            }
           }
         }, [])
 
@@ -232,7 +245,6 @@ window.__ModuleLoader__.load({
             setKeyConfirm(null)
             setPaidConfirm(null)
             setKeyResetState({ busy: false, label: '', armed: false })
-            patch({ update: { busy: false, result: null, error: '', checkedAt: 0 } })
             loadDetail()
             void pollGate()
           } else {
@@ -424,6 +436,8 @@ window.__ModuleLoader__.load({
             if (result.ok) {
               setStatus(T.saved)
               await refresh(true)
+              // 自动定位开关由关闭改为开启时，保存成功后 Host 才接受定位请求
+              if (fields.autoLocate !== false && detail?.fields?.autoLocate === false) void detectLocation()
               // 保存成功直接回到天气小窗，不用再手动关设置
               setSettingsOpen(false)
               setWeatherOpen(true)
@@ -771,7 +785,10 @@ window.__ModuleLoader__.load({
 
         // 预警归因随预警数据展示在天气小窗预警区末尾；规范链接不再重复列出
         const attributionNotes = [
-          ...new Set(Array.isArray(state.data?.airSources) ? state.data.airSources : []),
+          ...new Set([
+            ...(Array.isArray(state.data?.air?.sources) ? state.data.air.sources : []),
+            ...(Array.isArray(state.data?.alertSources) ? state.data.alertSources : []),
+          ]),
         ].filter((note) => String(note) !== QWEATHER_ATTRIBUTION_URL)
 
         return h(
@@ -1037,7 +1054,6 @@ window.__ModuleLoader__.load({
                               onClick: () => {
                                 const next = fields.autoLocate === false
                                 setUserFields((current) => ({ ...(current ?? {}), autoLocate: next }))
-                                if (next) detectLocation()
                               },
                             },
                             h('i'),
@@ -1406,7 +1422,11 @@ window.__ModuleLoader__.load({
                         ),
                         updateState.result
                           ? banner(
-                              updateState.result.available ? T.updateAvailable : T.updateCurrent,
+                              updateState.result.unreachable
+                                ? T.updateUnreachable
+                                : updateState.result.available
+                                  ? T.updateAvailable
+                                  : T.updateCurrent,
                               [
                                 updateState.result.unreachable ? h('span', { key: 'unreachable' }, T.updateUnreachable) : null,
                                 !updateState.result.unreachable && updateState.result.latestVersion

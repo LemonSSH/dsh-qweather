@@ -91,6 +91,13 @@ export function asPositiveInt(value, fallback, max = Number.MAX_SAFE_INTEGER) {
   return Math.min(Math.floor(parsed), max)
 }
 
+function asNonNegativeInt(value, fallback, max) {
+  if (value === undefined || value === null || String(value).trim() === '') return fallback
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback
+  return Math.min(Math.floor(parsed), max)
+}
+
 export function normalizeHost(value, options = {}) {
   return normalizeApiHost(value, options)
 }
@@ -138,7 +145,7 @@ export function readSettings(config, storePath = '') {
     iconStyle: normalizeIconStyle(raw.iconStyle),
     apiLang: resolveLang(lang),
     range: asText(raw.range),
-    cacheMinutes: asPositiveInt(raw.cacheMinutes, DEFAULTS.cacheMinutes, 1440),
+    cacheMinutes: asNonNegativeInt(raw.cacheMinutes, DEFAULTS.cacheMinutes, 1440),
     refreshMinutes: normalizeRefreshMinutes(raw.refreshMinutes),
     hourlyHours: normalizeChoice(raw.hourlyHours, HOURLY_CHOICES, 24),
     dailyDays: normalizeChoice(raw.dailyDays, DAILY_CHOICES, 3),

@@ -12,8 +12,13 @@ window.__ModuleLoader__.load({
       const { degree, toDisplayTemp, degRange, percentOf } = format
 
       const num = (value, digits = 1) => {
+        if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return '–'
         const parsed = Number(value)
         return Number.isFinite(parsed) ? parsed.toFixed(digits) : '–'
+      }
+      const withUnit = (value, digits, unit) => {
+        const text = num(value, digits)
+        return text === '–' ? text : `${text}${unit}`
       }
       const poll = (label, value, note) =>
         h(
@@ -31,6 +36,7 @@ window.__ModuleLoader__.load({
         const windowUi = useWindowChrome()
         const [date, setDate] = React.useState('')
         const [history, setHistory] = React.useState(null)
+        const [loadError, setLoadError] = React.useState('')
         const [busy, setBusy] = React.useState(false)
         const data = state.data
         const place = data?.place ?? null
@@ -42,22 +48,35 @@ window.__ModuleLoader__.load({
           place && Number.isFinite(Number(place.lat)) && Number.isFinite(Number(place.lon))
             ? `&lat=${encodeURIComponent(place.lat)}&lon=${encodeURIComponent(place.lon)}`
             : ''
-        const query = `${date ? `date=${encodeURIComponent(date)}` : ''}${date && coord ? coord : coord ? coord.slice(1) : ''}`
+        const historyDays = Number.isFinite(Number(data?.historyDays)) && Number(data?.historyDays) > 0 ? String(data.historyDays) : ''
+        const query = `${date ? `date=${encodeURIComponent(date)}` : ''}${date && coord ? coord : coord ? coord.slice(1) : ''}${historyDays ? `${date || coord ? '&' : ''}historyDays=${historyDays}` : ''}`
         const lastQueryRef = React.useRef('')
 
         React.useEffect(() => {
           if (!enabled) return undefined
           // 同一查询（重开窗口、重复点选）不重复请求，结果保留在 state 中
           if (lastQueryRef.current === query) return undefined
-          lastQueryRef.current = query
           let cancelled = false
           setBusy(true)
+          setLoadError('')
           callJson(`/qweather/history${query ? `?${query}` : ''}`)
             .then((result) => {
-              if (!cancelled) setHistory(result?.ok === true ? result : null)
+              if (cancelled) return
+              if (result?.ok === true) {
+                lastQueryRef.current = query
+                setHistory(result)
+                setLoadError('')
+              } else {
+                lastQueryRef.current = ''
+                setHistory(null)
+                setLoadError(String(result?.error ?? ''))
+              }
             })
-            .catch(() => {
-              if (!cancelled) setHistory(null)
+            .catch((err) => {
+              if (cancelled) return
+              lastQueryRef.current = ''
+              setHistory(null)
+              setLoadError(String(err?.message ?? err))
             })
             .finally(() => {
               if (!cancelled) setBusy(false)
@@ -175,8 +194,8 @@ window.__ModuleLoader__.load({
                               { className: 'qw-polls' },
                               poll(T.historyDaily, degRange(history.tempMin, history.tempMax, unit)),
                               poll(T.humidity, percentOf(history.humidity)),
-                              poll(T.precip, `${num(history.precip, 1)} mm`),
-                              poll(T.pressure, `${num(history.pressure, 0)} hPa`),
+                              poll(T.precip, withUnit(history.precip, 1, ' mm')),
+                              poll(T.pressure, withUnit(history.pressure, 0, ' hPa')),
                               astroEnabled ? poll(T.sunrise, history.sunrise ?? '–') : null,
                               astroEnabled ? poll(T.sunset, history.sunset ?? '–') : null,
                             ),
@@ -195,7 +214,7 @@ window.__ModuleLoader__.load({
                                       h('span', { className: 'qw-muted' }, hour.text || '–'),
                                       h('span', null, deg(hour.temp)),
                                       h('span', { className: 'qw-muted' }, `${T.humidity} ${percentOf(hour.humidity)}`),
-                                      h('span', { className: 'qw-muted' }, `${T.precip} ${num(hour.precip, 1)} mm`),
+                                      h('span', { className: 'qw-muted' }, `${T.precip} ${withUnit(hour.precip, 1, ' mm')}`),
                                     ),
                                   ),
                                 ),
@@ -209,7 +228,9 @@ window.__ModuleLoader__.load({
                               )
                             : null,
                         )
-                      : h('div', { className: 'qw-note', style: { marginTop: '8px' } }, T.historyEmpty),
+                      : loadError
+                        ? h('div', { className: 'qw-error', style: { marginTop: '8px' } }, loadError)
+                        : h('div', { className: 'qw-note', style: { marginTop: '8px' } }, T.historyEmpty),
                 ),
           ),
         )

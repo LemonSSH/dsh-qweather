@@ -55,7 +55,10 @@ window.__ModuleLoader__.load({
         const [busy, setBusy] = React.useState(false)
         const [error, setError] = React.useState('')
         const mounted = React.useRef(true)
-        React.useEffect(() => () => { mounted.current = false }, [])
+        React.useEffect(() => {
+          mounted.current = true
+          return () => { mounted.current = false }
+        }, [])
 
         // 月度累计与 24 小时明细，避免进度条和明细来自不同时刻的快照
         const loadUsage = React.useCallback(async () => {

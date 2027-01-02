@@ -13,7 +13,7 @@ export function safeErrorText(error) {
     .replace(/file:\/\/[^\s"'<>]+/gi, '<path>')
     .replace(/[A-Za-z]:[\\/][^\s"'<>]+|\\\\[^\s"'<>]+/g, '<path>')
     .replace(/\b[A-Za-z]:[^\s"'<>\\/]+/g, '<path>')
-    .replace(/(^|\s)\/[^\s"'<>]+/g, '$1<path>')
+    .replace(/(^|[\s"'([{=,])\/[^\s"'<>]+/g, '$1<path>')
     .replace(/[\r\n]+/g, ' ')
     .trim()
     .slice(0, 160)

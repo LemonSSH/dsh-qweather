@@ -14,7 +14,7 @@ export const PROXY_TYPES = ['http', 'socks5']
 
 const DEFAULT_PORTS = { http: 80, https: 443, socks5: 1080, socks5h: 1080 }
 const MAX_PROXY_URL_LENGTH = 512
-export const MAX_AUTH_LENGTH = 256
+export const MAX_AUTH_LENGTH = 255
 const HOSTNAME_RE = /^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?|(?:\d{1,3}\.){3}\d{1,3}|\[[0-9a-f:]+\])$/i
 
 function networkError(code, message, cause) {
@@ -60,7 +60,10 @@ export function parseProxyUrl(raw, kind = 'auto') {
   } catch {
     return null
   }
-  if (username.length > MAX_AUTH_LENGTH || password.length > MAX_AUTH_LENGTH) return null
+  if (
+    Buffer.byteLength(username, 'utf8') > MAX_AUTH_LENGTH
+    || Buffer.byteLength(password, 'utf8') > MAX_AUTH_LENGTH
+  ) return null
   return {
     kind: proxyKind,
     tls: protocol === 'https:',
@@ -85,7 +88,10 @@ export function proxyAuthHeader(username, password) {
   const user = String(username ?? '')
   const pass = String(password ?? '')
   if (!user && !pass) return ''
-  if (user.length > MAX_AUTH_LENGTH || pass.length > MAX_AUTH_LENGTH) return ''
+  if (
+    Buffer.byteLength(user, 'utf8') > MAX_AUTH_LENGTH
+    || Buffer.byteLength(pass, 'utf8') > MAX_AUTH_LENGTH
+  ) return ''
   return `Basic ${Buffer.from(`${user}:${pass}`).toString(CODEC_LOCAL)}`
 }
 
@@ -102,38 +108,49 @@ function noProxyMatches(hostname, noProxy) {
   return false
 }
 
-// 按网络模式与 NO_PROXY 决定本次请求使用的代理；返回 null 表示直连
-export function resolveProxy(settings, targetUrl) {
+// 解析代理并把“未配置代理”与“已配置但无效”区分开，后者不能静默直连
+function resolveProxyState(settings, targetUrl) {
   const mode = NETWORK_MODES.includes(settings?.networkMode) ? settings.networkMode : 'none'
-  if (mode === 'none') return null
+  if (mode === 'none') return { proxy: null }
   let target
   try {
     target = new URL(String(targetUrl))
   } catch {
-    return null
+    return { proxy: null }
   }
   if (mode === 'system') {
-    if (noProxyMatches(target.hostname, process.env.NO_PROXY || process.env.no_proxy)) return null
+    if (noProxyMatches(target.hostname, process.env.NO_PROXY || process.env.no_proxy)) return { proxy: null }
     const env = process.env
     const raw = target.protocol === 'https:'
       ? env.HTTPS_PROXY || env.https_proxy || env.ALL_PROXY || env.all_proxy || env.HTTP_PROXY || env.http_proxy
       : env.HTTP_PROXY || env.http_proxy || env.ALL_PROXY || env.all_proxy || env.HTTPS_PROXY || env.https_proxy
-    return parseProxyUrl(raw, 'auto')
+    if (!String(raw ?? '').trim()) return { proxy: null }
+    const proxy = parseProxyUrl(raw, 'auto')
+    if (!proxy) return { proxy: null, error: 'configured system proxy is invalid or unsupported' }
+    return { proxy }
   }
   const useSocks5 = settings.proxyType === 'socks5'
   const raw = useSocks5 ? settings.socks5Proxy : settings.httpProxy
+  if (!String(raw ?? '').trim()) return { proxy: null, error: 'configured proxy is missing' }
   const proxy = parseProxyUrl(raw, useSocks5 ? 'socks5' : 'http')
-  if (!proxy) return null
+  if (!proxy) return { proxy: null, error: 'configured proxy is invalid or unsupported' }
   const username = useSocks5 ? settings.socks5ProxyUsername : settings.httpProxyUsername
   const password = useSocks5 ? settings.socks5ProxyPassword : settings.httpProxyPassword
   const auth = proxyAuthHeader(username, password)
-  if (!auth) return proxy
+  if (!auth) return { proxy }
   return {
-    ...proxy,
-    username: String(username ?? ''),
-    password: String(password ?? ''),
-    auth,
+    proxy: {
+      ...proxy,
+      username: String(username ?? ''),
+      password: String(password ?? ''),
+      auth,
+    },
   }
+}
+
+// 按网络模式与 NO_PROXY 决定本次请求使用的代理；返回 null 表示直连
+export function resolveProxy(settings, targetUrl) {
+  return resolveProxyState(settings, targetUrl).proxy
 }
 
 // 建立到代理本身的 TCP 连接；HTTPS 代理再包一层 TLS
@@ -193,7 +210,6 @@ async function openHttpConnect(proxy, targetHost, targetPort, timeout) {
       method: 'CONNECT',
       path: authority,
       headers,
-      agent: false,
       timeout,
       createConnection: () => transport,
     })
@@ -288,6 +304,9 @@ async function openSocks5(proxy, targetHost, targetPort, timeout) {
       if (!proxy.username && !proxy.password) throw networkError('EPROXY', 'proxy requested unexpected auth')
       const user = Buffer.from(proxy.username, 'utf8')
       const pass = Buffer.from(proxy.password, 'utf8')
+      if (user.length > 255 || pass.length > 255) {
+        throw networkError('EPROXY', 'proxy SOCKS5 credentials too long')
+      }
       socket.write(Buffer.concat([Buffer.from([0x01, user.length]), user, Buffer.from([pass.length]), pass]))
       const auth = await readExact(socket, 2, timeout)
       if (auth[0] !== 0x01 || auth[1] !== 0x00) throw networkError('EPROXY', 'proxy SOCKS5 auth failed')
@@ -468,7 +487,9 @@ export async function proxiedFetch(url, settings, options = {}) {
   if (isBlockedHostname(target.hostname, { allowFakeIp: settings?.allowFakeIp !== false })) {
     throw networkError('EBADURL', 'blocked request target')
   }
-  const proxy = resolveProxy(settings, target)
+  const resolved = resolveProxyState(settings, target)
+  if (resolved.error) throw networkError('EPROXY', resolved.error)
+  const proxy = resolved.proxy
   if (!proxy) {
     return sendRequest(null, target, { headers, timeout, maxBytes, allowFakeIp: settings?.allowFakeIp !== false })
   }

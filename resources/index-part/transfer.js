@@ -30,14 +30,14 @@ function exportValues(settings) {
 export async function exportSettings({ settings, store, state }) {
   try {
     const raw = exportValues(settings)
+    // 设置文件当前读不出来时不能拿内存值或旧缓存冒充用户设置
+    const live = store?.path ? readStore(store.path) : null
+    if (live?.error) return { ok: false, error: msg('exportFailed', { reason: live.error }) }
     // 设置没变时复用刚生成的文件：用户再点一次导出，不会重复下载同一份内容
     const signature = digestHex(JSON.stringify(raw))
     if (state?.lastExport && state.lastExport.signature === signature && Date.now() - state.lastExport.at < EXPORT_REUSE_MS) {
       return state.lastExport.result
     }
-    // 设置文件当前读不出来时不能拿内存值冒充用户设置
-    const live = store?.path ? readStore(store.path) : null
-    if (live?.error) return { ok: false, error: msg('exportFailed', { reason: live.error }) }
     const yml = buildExport(raw)
     const result = {
       ok: true,
@@ -79,6 +79,9 @@ export async function importSettings(body, hooks = {}) {
     return { ok: false, error: msg('invalidApiHost') }
   }
   restored.apiHost = normalizeHost(restored.apiHost, { allowFakeIp })
+  if (restored.updateUrl && normalizeSecureUrl(restored.updateUrl, { allowFakeIp }) === '') {
+    return { ok: false, error: msg('invalidUpdateUrl') }
+  }
   restored.updateUrl = normalizeSecureUrl(restored.updateUrl, { allowFakeIp })
   // 不做静默丢弃，避免导入后网络行为与用户预期不一致
   for (const [name, kind] of [['httpProxy', 'http'], ['socks5Proxy', 'socks5']]) {

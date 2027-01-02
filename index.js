@@ -38,11 +38,20 @@ export function apply(ctx, _config) {
   const keystore = probeKeystore()
   if (!keystore.available && !store.error) store.error = msg('keystoreUnavailable', { reason: keystore.reason })
   let disposeTool = null
+  const disposeCurrentTool = () => {
+    if (!disposeTool) return
+    const dispose = disposeTool
+    disposeTool = null
+    dispose()
+  }
   const refreshTool = () => {
-    if (disposeTool) disposeTool()
+    disposeCurrentTool()
     disposeTool = ctx.tools.register(toolDefinition(state, settings))
   }
-  ctx.effect(refreshTool, 'qweather: qweather tool')
+  ctx.effect(() => {
+    refreshTool()
+    return disposeCurrentTool
+  }, 'qweather: qweather tool')
   state.refreshTool = refreshTool
 
   const registerRoutes = (scope) => {

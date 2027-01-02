@@ -9,23 +9,30 @@ window.__ModuleLoader__.load({
     return function createFormat(runtime) {
       const T = runtime.T
 
+      // 统一数值解析：null、undefined、空串不是数字，避免 Number(null) / Number('') 变成 0
+      function finiteNumber(value) {
+        if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return null
+        const parsed = Number(value)
+        return Number.isFinite(parsed) ? parsed : null
+      }
+
       // 显示层温度换算：数据一律摄氏度；unit 为 'f' 时换算成华氏度再取整显示
       function toDisplayTemp(value, unit) {
-        const parsed = Number(value)
-        if (!Number.isFinite(parsed)) return parsed
+        const parsed = finiteNumber(value)
+        if (parsed === null) return Number.NaN
         return unit === 'f' ? parsed * 1.8 + 32 : parsed
       }
 
       // 温度渲染：显式携带单位字母（21°C / 70°F），换算后的数值不再有歧义
       function degree(value, unit) {
-        const parsed = Number(value)
-        if (!Number.isFinite(parsed)) return '–'
+        const parsed = finiteNumber(value)
+        if (parsed === null) return '–'
         return `${Math.round(parsed)}°${unit === 'f' ? 'F' : 'C'}`
       }
 
       // 温度区间渲染：单位只出现一次（18~26°C），比「18°C~26°C」更紧凑
       function degRange(min, max, unit) {
-        if (!Number.isFinite(Number(min)) || !Number.isFinite(Number(max))) return '–'
+        if (finiteNumber(min) === null || finiteNumber(max) === null) return '–'
         return `${Math.round(toDisplayTemp(min, unit))}~${Math.round(toDisplayTemp(max, unit))}°${unit === 'f' ? 'F' : 'C'}`
       }
 
@@ -95,8 +102,8 @@ window.__ModuleLoader__.load({
       }
 
       function percentOf(value) {
-        const parsed = Number(value)
-        if (!Number.isFinite(parsed)) return '–'
+        const parsed = finiteNumber(value)
+        if (parsed === null) return '–'
         return `${Math.round(parsed)}%`
       }
 
@@ -104,14 +111,14 @@ window.__ModuleLoader__.load({
       const AQI_COLORS = ['#00e400', '#ffff00', '#ff7e00', '#ff0000', '#99004c', '#7e0023']
 
       function aqiColor(level) {
-        const parsed = Number(level)
-        if (!Number.isFinite(parsed)) return 'var(--dsw-alias-label-secondary)'
+        const parsed = finiteNumber(level)
+        if (parsed === null) return 'var(--dsw-alias-label-secondary)'
         return AQI_COLORS[Math.min(Math.max(parsed, 1), 6) - 1]
       }
 
       function valueOf(value, unit, digits = 1) {
-        const parsed = Number(value)
-        if (!Number.isFinite(parsed)) return '–'
+        const parsed = finiteNumber(value)
+        if (parsed === null) return '–'
         const factor = 10 ** digits
         return `${Math.round(parsed * factor) / factor}${unit ?? ''}`
       }
@@ -123,8 +130,8 @@ window.__ModuleLoader__.load({
       }
 
       function uvLevel(value) {
-        const parsed = Number(value)
-        if (!Number.isFinite(parsed)) return ''
+        const parsed = finiteNumber(value)
+        if (parsed === null) return ''
         const scale = T.uvScale ?? []
         const band = [2, 5, 7, 10].findIndex((max) => parsed <= max)
         return scale[band === -1 ? 4 : band] ?? ''
@@ -142,11 +149,11 @@ window.__ModuleLoader__.load({
       }
 
       function distanceKm(from, to) {
-        const lat1 = Number(from?.lat)
-        const lon1 = Number(from?.lon)
-        const lat2 = Number(to?.lat)
-        const lon2 = Number(to?.lon)
-        if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return null
+        const lat1 = finiteNumber(from?.lat)
+        const lon1 = finiteNumber(from?.lon)
+        const lat2 = finiteNumber(to?.lat)
+        const lon2 = finiteNumber(to?.lon)
+        if ([lat1, lon1, lat2, lon2].includes(null)) return null
         const rad = (deg) => (deg * Math.PI) / 180
         const dLat = rad(lat2 - lat1)
         const dLon = rad(lon2 - lon1)

@@ -142,19 +142,22 @@ export function nowHourMinute(tz) {
   }
 }
 
-export function utcOffsetParam(utcOffset, tz) {
-  const direct = /^([+-])(\d{2}):?(\d{2})$/.exec(String(utcOffset ?? ''))
-  if (direct) return `${direct[1]}${direct[2]}${direct[3]}`
+export function utcOffsetParam(utcOffset, tz, date) {
   if (tz) {
+    let target = new Date()
+    const matchDate = /^(\d{4})(\d{2})(\d{2})$/.exec(String(date ?? ''))
+    if (matchDate) target = new Date(Date.UTC(+matchDate[1], +matchDate[2] - 1, +matchDate[3], 12))
     try {
       const name = offsetFormatter(tz)
-        .formatToParts(new Date())
+        .formatToParts(target)
         .find((part) => part.type === 'timeZoneName')?.value
       const match = /GMT([+-])(\d{2}):(\d{2})/.exec(name ?? '')
       if (match) return `${match[1]}${match[2]}${match[3]}`
     } catch {
     }
   }
+  const direct = /^([+-])(\d{2}):?(\d{2})$/.exec(String(utcOffset ?? ''))
+  if (direct) return `${direct[1]}${direct[2]}${direct[3]}`
   return '+0000'
 }
 
@@ -174,8 +177,21 @@ export function validDate(value) {
   if (typeof value !== 'string') return ''
   const trimmed = value.trim()
   const dashed = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed)
-  if (dashed) return `${dashed[1]}${dashed[2]}${dashed[3]}`
-  return /^\d{8}$/.test(trimmed) ? trimmed : ''
+  const compact = /^(\d{4})(\d{2})(\d{2})$/.exec(trimmed)
+  const match = dashed ?? compact
+  if (!match) return ''
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return ''
+  }
+  return `${match[1]}${match[2]}${match[3]}`
 }
 
 // 指定时区下、相对今天偏移若干天的 yyyyMMdd

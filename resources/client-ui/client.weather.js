@@ -144,7 +144,11 @@ window.__ModuleLoader__.load({
         const indices = Array.isArray(data?.indices) ? data.indices : []
         const unit = data?.tempUnit === 'f' ? 'f' : 'c'
         const deg = (value) => degree(toDisplayTemp(value, unit), unit)
-        const uvValues = hourly.map((hour) => Number(hour.uv)).filter((value) => Number.isFinite(value))
+        const uvValues = hourly
+          .map((hour) => hour.uv)
+          .filter((value) => value !== null && value !== undefined && String(value).trim() !== '')
+          .map((value) => Number(value))
+          .filter((value) => Number.isFinite(value))
         const maxHourlyUv = uvValues.length ? Math.max(...uvValues) : null
         const needsSetup = Boolean(data) && (data.configured !== true || (Array.isArray(data.missing) && data.missing.length > 0))
         // 首次使用（还没有任何凭据）：界面只留「设置」与「导入设置」两个入口
@@ -390,7 +394,7 @@ window.__ModuleLoader__.load({
                 )
               : null,
 
-          state.error && !needsSetup && !ready && !data?.needsLocation ? h('div', { className: 'qw-error' }, state.error) : null,
+          state.error && !needsSetup && !data?.needsLocation ? h('div', { className: 'qw-error' }, state.error) : null,
 
           ready && current
             ? section(
@@ -402,7 +406,7 @@ window.__ModuleLoader__.load({
                   cell(T.wind, windText(current.wind, current.windScale)),
                   cell(T.windSpeed, valueOf(current.windSpeed, ` ${current.windSpeedUnit}`)),
                   cell(T.gust, valueOf(current.windGust, ` ${current.windGustUnit}`)),
-                  cell(T.pressure, Number.isFinite(Number(current.pressure)) ? `${Math.round(Number(current.pressure))} hPa` : '–'),
+                  cell(T.pressure, current.pressure !== null && current.pressure !== undefined && String(current.pressure).trim() !== '' && Number.isFinite(Number(current.pressure)) ? `${Math.round(Number(current.pressure))} hPa` : '–'),
                   cell(T.visibility, current.visibility ?? '–'),
                   cell(T.dew, deg(current.dewPoint)),
                   cell(T.cloud, percentOf(current.cloudCover)),
@@ -545,7 +549,7 @@ window.__ModuleLoader__.load({
                                 h('b', null, deg(item.temp)),
                                 h('span', null, `${T.humidity} ${percentOf(item.humidity)}`),
                                 h('span', null, windText(item.wind, item.windScale)),
-                                h('span', null, `${T.precip} ${precipCell(item.precip, item.pop)}`),
+                                h('span', null, precipCell(item.precip, item.pop)),
                               )
                             }),
                           )

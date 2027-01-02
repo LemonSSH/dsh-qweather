@@ -142,7 +142,9 @@ export function cachedApi(state, settings, key, action, pathname, params, map) {
   if (group && !isApiGroupEnabled(settings, group.key)) {
     return Promise.reject(new QWeatherError(msg('apiDisabled', { name: msg(`apiGroup.${group.key}`) }), 'API_DISABLED'))
   }
-  return cachedRequest(state, key, ttlFor(settings, action), async () => {
+  // 同一个缓存槽位可能被不同语言请求复用，key 里带上语言避免串语种
+  const cacheKey = params?.lang ? `${key}:lang=${params.lang}` : key
+  return cachedRequest(state, cacheKey, ttlFor(settings, action), async () => {
     const body = await callApi(state, settings, pathname, params)
     return map ? map(body) : body
   })

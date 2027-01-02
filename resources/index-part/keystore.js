@@ -183,7 +183,7 @@ function commandFailure(op, result, file, alias = '') {
 }
 
 function checkResult(op, result, file, missingStatus = null, alias = '') {
-  if (missingStatus !== null && result.status === missingStatus && !stderrDetail(result.stderr)) return false
+  if (missingStatus !== null && result.status === missingStatus) return false
   if (result.status !== 0) throw commandFailure(op, result, file, alias)
   return true
 }
