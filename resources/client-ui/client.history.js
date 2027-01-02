@@ -192,12 +192,15 @@ window.__ModuleLoader__.load({
                             h(
                               'div',
                               { className: 'qw-polls' },
-                              poll(T.historyDaily, degRange(history.tempMin, history.tempMax, unit)),
-                              poll(T.humidity, percentOf(history.humidity)),
+                              poll(T.temp, degRange(history.tempMin, history.tempMax, unit)),
                               poll(T.precip, withUnit(history.precip, 1, ' mm')),
+                              poll(T.humidity, percentOf(history.humidity)),
                               poll(T.pressure, withUnit(history.pressure, 0, ' hPa')),
                               astroEnabled ? poll(T.sunrise, history.sunrise ?? '–') : null,
                               astroEnabled ? poll(T.sunset, history.sunset ?? '–') : null,
+                              astroEnabled ? poll(T.moonrise, history.moonrise ?? '–') : null,
+                              astroEnabled ? poll(T.moonset, history.moonset ?? '–') : null,
+                              astroEnabled ? poll(T.moon, history.moonPhase ?? '–') : null,
                             ),
                           ),
                           hourly.length

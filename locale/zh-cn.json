@@ -28,6 +28,7 @@
     "alertsCount": "共 {n} 条预警",
     "alertDetails": "详情",
     "feels": "体感",
+    "temp": "气温",
     "humidity": "湿度",
     "wind": "风",
     "windSpeed": "风速",

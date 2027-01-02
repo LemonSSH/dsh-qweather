@@ -28,6 +28,7 @@
     "alertsCount": "{n} alerts in effect",
     "alertDetails": "Details",
     "feels": "Feels like",
+    "temp": "Temperature",
     "humidity": "Humidity",
     "wind": "Wind",
     "windSpeed": "Wind speed",

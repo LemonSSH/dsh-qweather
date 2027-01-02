@@ -28,6 +28,7 @@
     "alertsCount": "共 {n} 條預警",
     "alertDetails": "詳情",
     "feels": "體感",
+    "temp": "氣溫",
     "humidity": "濕度",
     "wind": "風",
     "windSpeed": "風速",

@@ -507,7 +507,7 @@ async function reportHistory(state, settings, place, input) {
     return lines.join('\n')
   }
   lines.push(
-    `日汇总 ${round(daily.tempMin)}~${round(daily.tempMax)}°C · 湿度 ${percent(daily.humidity)} · 降水 ${round(daily.precip, 1)} mm · 气压 ${round(daily.pressure)} hPa`,
+    `气温 ${round(daily.tempMin)}~${round(daily.tempMax)}°C · 降水 ${round(daily.precip, 1)} mm · 湿度 ${percent(daily.humidity)} · 气压 ${round(daily.pressure)} hPa`,
   )
   lines.push(
     `日出 ${hourMinute(daily.sunrise, place.tz)} · 日落 ${hourMinute(daily.sunset, place.tz)} · 月升 ${hourMinute(daily.moonrise, place.tz)} · 月落 ${hourMinute(daily.moonset, place.tz)} · ${moonPhaseName(daily.moonPhase)}`,
