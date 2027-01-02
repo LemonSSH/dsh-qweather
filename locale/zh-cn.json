@@ -169,6 +169,7 @@
     "gateActionUsageContinue": "设置 API 用量继续使用确认（可能产生费用）",
     "networkHint": "代理应用于天气、更新与定位，保存即生效",
     "networkMode": "网络连接方式",
+    "networkModeHint": "直连模式，忽略系统代理环境变量",
     "networkModeNoneHint": "直连模式，忽略系统代理环境变量",
     "networkModeSystemHint": "读取系统代理环境变量，遵循 NO_PROXY",
     "networkModeCustomHint": "使用下方自定义代理地址与认证，保存后生效",

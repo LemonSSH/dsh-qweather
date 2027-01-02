@@ -169,6 +169,7 @@
     "gateActionUsageContinue": "Confirm continued API usage beyond quota (may incur charges)",
     "networkHint": "Applies to weather, updates and location on save",
     "networkMode": "Connection mode",
+    "networkModeHint": "Direct connection; ignores system proxy env vars",
     "networkModeNoneHint": "Direct connection; ignores system proxy env vars",
     "networkModeSystemHint": "Uses system proxy env vars, honoring NO_PROXY",
     "networkModeCustomHint": "Uses the custom proxy address and credentials below on save",
