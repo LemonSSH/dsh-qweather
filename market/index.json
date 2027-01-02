@@ -18,12 +18,12 @@
       },
       "versions": [
         {
-          "version": "0.1.5+261228",
-          "publishTimestamp": 1798442179,
+          "version": "0.1.16+270102",
+          "publishTimestamp": 1798870400,
           "source": {
             "type": "git",
             "url": "https://github.com/LemonSSH/dsh-qweather",
-            "commit": "59e51718fadc2e94fe4c2ab86386c538554ad27dcdb932a6cdfe1283964442c6"
+            "commit": "38daa9b7e859747553a222c5fe50d02a250dc623cff0ad08787c9e3dea637a5d"
           },
           "engines": {
             "dsh": ">=0.3.0-rc.1"
