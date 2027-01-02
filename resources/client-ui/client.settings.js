@@ -1275,7 +1275,11 @@ window.__ModuleLoader__.load({
                         selectField(
                           'networkMode',
                           T.networkMode,
-                          T.networkModeHint,
+                          fields.networkMode === 'system'
+                            ? T.networkModeSystemHint
+                            : fields.networkMode === 'custom'
+                              ? T.networkModeCustomHint
+                              : T.networkModeNoneHint,
                           [
                             { value: 'none', label: T.networkNone },
                             { value: 'system', label: T.networkSystem },

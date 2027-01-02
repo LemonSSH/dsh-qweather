@@ -205,19 +205,43 @@ window.__ModuleLoader__.load({
                           ),
                           hourly.length
                             ? section(
-                                `${T.historyHourly} · ${hourly.length}`,
+                                T.historyHourly,
                                 h(
                                   'div',
-                                  null,
-                                  hourly.map((hour, index) =>
+                                  { className: 'qw-history-table-wrap' },
+                                  h(
+                                    'table',
+                                    { className: 'qw-history-table', 'aria-label': T.historyHourly },
                                     h(
-                                      'div',
-                                      { key: `${hour.time}-${index}`, className: 'qw-history-hour' },
-                                      h('span', null, hour.time),
-                                      h('span', { className: 'qw-muted' }, hour.text || '–'),
-                                      h('span', null, deg(hour.temp)),
-                                      h('span', { className: 'qw-muted' }, `${T.humidity} ${percentOf(hour.humidity)}`),
-                                      h('span', { className: 'qw-muted' }, `${T.precip} ${withUnit(hour.precip, 1, ' mm')}`),
+                                      'thead',
+                                      null,
+                                      h(
+                                        'tr',
+                                        null,
+                                        h('th', { scope: 'col' }, T.time),
+                                        h('th', { scope: 'col' }, T.weather),
+                                        h('th', { scope: 'col' }, T.temp),
+                                        h('th', { scope: 'col' }, T.humidity),
+                                        h('th', { scope: 'col' }, T.precip),
+                                      ),
+                                    ),
+                                    h(
+                                      'tbody',
+                                      null,
+                                      hourly
+                                        .slice()
+                                        .sort((a, b) => String(a.time ?? '').localeCompare(String(b.time ?? ''), undefined, { numeric: true }))
+                                        .map((hour, index) =>
+                                          h(
+                                            'tr',
+                                            { key: `${hour.time}-${index}` },
+                                            h('td', null, hour.time),
+                                            h('td', null, hour.text || '–'),
+                                            h('td', null, deg(hour.temp)),
+                                            h('td', null, percentOf(hour.humidity)),
+                                            h('td', null, withUnit(hour.precip, 1, ' mm')),
+                                          ),
+                                        ),
                                     ),
                                   ),
                                 ),
